@@ -4,6 +4,13 @@ import { useCallback, useEffect, useState } from "react";
 import { api, ApiRequestError } from "./api";
 
 /** Loads a GET endpoint; reload() refetches. Errors are shown by the caller. */
+export const DATA_CHANGED = "rpa:data-changed";
+
+/** Tell every open screen to reload its data. */
+export function notifyDataChanged() {
+  window.dispatchEvent(new Event(DATA_CHANGED));
+}
+
 export function useApi<T>(path: string | null) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<ApiRequestError | null>(null);
@@ -19,6 +26,13 @@ export function useApi<T>(path: string | null) {
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [path, tick]);
+
+  // Refresh when something changed elsewhere (for example an action confirmed in the chat).
+  useEffect(() => {
+    const onChange = () => setTick((t) => t + 1);
+    window.addEventListener(DATA_CHANGED, onChange);
+    return () => window.removeEventListener(DATA_CHANGED, onChange);
+  }, []);
 
   const reload = useCallback(() => setTick((t) => t + 1), []);
   return { data, error, loading: loading && !data, reload, setData };

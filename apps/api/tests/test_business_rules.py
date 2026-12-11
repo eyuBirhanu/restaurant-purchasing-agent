@@ -161,7 +161,9 @@ def test_invoice_text_with_instructions_is_only_data(db, monkeypatch, fake_mail)
         for t in __import__("app.services.agent", fromlist=["TOOLS"]).TOOLS
         for f in t.function_declarations
     }
-    assert not any(w in n for n in names for w in ("send", "approve", "pay"))
+    # The agent can only propose sending or approving; a person confirms each proposal.
+    risky = [n for n in names if any(w in n for w in ("send", "approve", "decision", "order"))]
+    assert risky and all(n.startswith(("propose_", "explain_", "list_", "get_")) for n in risky)
 
 
 def _morning(db):

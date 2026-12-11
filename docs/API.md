@@ -36,4 +36,5 @@ All `/v1` routes need `Authorization: Bearer <token>` from `POST /v1/auth/login`
 | GET | `/v1/counts/suggested` | The 3 items most worth counting today |
 | GET | `/v1/margins` | Food cost and margin per dish, now and if today's quotes are accepted |
 | GET · POST | `/v1/reports/weekly` · `/send` | Weekly owner report; email it now (M) |
+| POST | `/v1/agent/actions/{id}/confirm` · `/cancel` | Confirm or cancel an action the agent proposed in chat (same checks as the screens) |
 | GET | `/health` | Server and database status |

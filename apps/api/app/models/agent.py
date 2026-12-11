@@ -38,3 +38,26 @@ class ActivityLog(IdMixin, TimestampMixin, Base):
     summary: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(20), default="ok")  # ok | blocked | failed
     details: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class AgentAction(IdMixin, TimestampMixin, Base):
+    """An action the agent proposed in chat. Nothing happens until a person confirms it;
+    confirming runs the same checked code as the buttons on the screens."""
+
+    __tablename__ = "agent_actions"
+
+    restaurant_id: Mapped[str] = mapped_column(ForeignKey("restaurants.id"), index=True)
+    run_id: Mapped[str | None] = mapped_column(ForeignKey("agent_runs.id"))
+    kind: Mapped[str] = mapped_column(String(40))
+    params: Mapped[dict] = mapped_column(JSON, default=dict)
+    title: Mapped[str] = mapped_column(String(255))
+    details: Mapped[list] = mapped_column(JSON, default=list)
+    manager_only: Mapped[bool] = mapped_column(default=True)
+    status: Mapped[str] = mapped_column(
+        String(20), default="pending"
+    )  # pending|done|cancelled|failed
+    result: Mapped[str | None] = mapped_column(Text)
+    link: Mapped[str | None] = mapped_column(String(255))
+    proposed_by: Mapped[str] = mapped_column(String(255))
+    decided_by: Mapped[str | None] = mapped_column(String(255))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

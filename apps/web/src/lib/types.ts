@@ -51,3 +51,10 @@ export type SupplierUpdate = {
   emergency_order: { id: string; number: number; supplier: string; total: number } | null;
   ai: { model: string; tokens: number }; by: string;
 };
+
+export type AgentAction = {
+  id: string; kind: string; title: string; details: string[];
+  status: "pending" | "done" | "cancelled" | "failed"; result: string | null; link: string | null;
+  manager_only: boolean; created_at: string;
+};
+export type ChatResult = Run & { actions: AgentAction[]; changed: boolean };

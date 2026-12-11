@@ -1,6 +1,6 @@
 """Database tables. Import everything here so Alembic sees all models."""
 
-from app.models.agent import ActivityLog, AgentRun
+from app.models.agent import ActivityLog, AgentAction, AgentRun
 from app.models.approval import ApprovalGrant, ApprovalLink
 from app.models.count import StockCount
 from app.models.email import OutboundEmail
@@ -14,6 +14,7 @@ from app.models.user import User
 
 __all__ = [
     "ActivityLog",
+    "AgentAction",
     "AgentRun",
     "ApprovalGrant",
     "ApprovalLink",

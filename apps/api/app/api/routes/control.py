@@ -2,6 +2,7 @@
 
 from datetime import timedelta
 from decimal import Decimal
+from typing import Literal
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
@@ -16,6 +17,7 @@ from app.core.errors import AppError
 from app.core.security import read_approval_link
 from app.models import (
     ActivityLog,
+    AgentAction,
     AgentRun,
     ApprovalGrant,
     ApprovalLink,
@@ -183,8 +185,14 @@ def revoke(grant_id: str, ctx: Current = Depends(manager), db: Session = Depends
 
 
 # ----- the agent -----
+class ChatTurn(BaseModel):
+    role: Literal["user", "agent"]
+    text: str = Field(max_length=4000)
+
+
 class ChatBody(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
+    history: list[ChatTurn] = Field(default_factory=list, max_length=20)
 
 
 def _run(r: AgentRun) -> dict:
@@ -205,7 +213,44 @@ def _run(r: AgentRun) -> dict:
 
 @router.post("/agent/chat", tags=["agent"])
 def chat(body: ChatBody, ctx: Current = Depends(current), db: Session = Depends(get_db)):
-    return _run(agent.chat(db, ctx.restaurant, ctx.user.email, body.message))
+    from app.services.actions import describe
+
+    run, actions = agent.chat(
+        db,
+        ctx.restaurant,
+        ctx.user.email,
+        body.message,
+        role=ctx.user.role,
+        history=[t.model_dump() for t in body.history],
+        user_name=ctx.user.name,
+    )
+    changed = any(
+        st.get("ok") and st["name"] in ("record_waste", "record_stock_count") for st in run.steps
+    )
+    return _run(run) | {"actions": [describe(a) for a in actions], "changed": changed}
+
+
+@router.post("/agent/actions/{action_id}/confirm", tags=["agent"])
+def confirm_action(action_id: str, ctx: Current = Depends(current), db: Session = Depends(get_db)):
+    """A person confirms an action the agent proposed. Runs the same checks as the screens."""
+    from app.api import agent_actions
+    from app.services.actions import describe
+
+    action = db.get(AgentAction, action_id)
+    if action is None:
+        raise AppError(404, "not_found", "Action not found.")
+    return describe(agent_actions.confirm(db, ctx, action))
+
+
+@router.post("/agent/actions/{action_id}/cancel", tags=["agent"])
+def cancel_action(action_id: str, ctx: Current = Depends(current), db: Session = Depends(get_db)):
+    from app.api import agent_actions
+    from app.services.actions import describe
+
+    action = db.get(AgentAction, action_id)
+    if action is None:
+        raise AppError(404, "not_found", "Action not found.")
+    return describe(agent_actions.cancel(db, ctx, action))
 
 
 @router.get("/agent/runs", tags=["agent"])
