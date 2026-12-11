@@ -17,6 +17,7 @@ from app.core.config import get_settings
 from app.core.db import Base, SessionLocal, engine
 from app.models import (
     GoodsReceipt,
+    GoogleCredential,
     Item,
     ItemSupplier,
     MenuItem,
@@ -324,12 +325,23 @@ def load(db: Session) -> Restaurant:
 def run() -> None:
     Base.metadata.create_all(engine)  # local convenience; production uses Alembic
     with SessionLocal() as db:
+        google = None
         if "--reset" in sys.argv:
+            cred = db.query(GoogleCredential).first()  # keep the Google connection
+            if cred:
+                google = {
+                    k: getattr(cred, k)
+                    for k in ("email", "refresh_token", "scopes", "connected_at")
+                }
             _wipe(db)
         elif db.query(Restaurant).first():
             print("Demo data already loaded. Use --reset to reload.")
             return
         r = load(db)
+        if google:
+            db.add(GoogleCredential(restaurant_id=r.id, **google))
+            db.commit()
+            print(f"Kept the Google connection ({google['email']}).")
         print(f"Loaded {r.name}: {len(ITEMS)} ingredients, {len(MENU)} dishes, 28 days of sales.")
 
 

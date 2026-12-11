@@ -63,7 +63,10 @@ export function ChatPanel() {
               {messages.map((m, i) => (
                 <div key={i} className={cn("flex", m.role === "user" ? "justify-end" : "justify-start")}>
                   <div className={cn("max-w-[85%] rounded-lg px-3 py-2 text-sm", m.role === "user" ? "bg-brand-600 text-white" : "bg-slate-100 text-slate-800")}>
-                    <p className="whitespace-pre-wrap">{m.text}</p>
+                    <p className="whitespace-pre-wrap">
+                      {m.text.split(/(\*\*[^*]+\*\*)/g).map((part, j) =>
+                        part.startsWith("**") && part.endsWith("**") ? <strong key={j}>{part.slice(2, -2)}</strong> : part)}
+                    </p>
                     {m.run && m.run.steps.length > 0 && (
                       <details className="mt-2 text-xs text-slate-500">
                         <summary className="cursor-pointer">
