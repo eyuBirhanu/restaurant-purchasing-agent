@@ -2,12 +2,13 @@
 
 import time
 from datetime import timedelta
+from decimal import Decimal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import AgentRun, PurchaseOrder, Restaurant, Supplier
-from app.services import forecast, mailer, orders
+from app.services import budget, counts, forecast, mailer, orders, report
 from app.services.common import local_today, log, money
 from app.services.external import Signals, live_signals
 from app.services.google import now
@@ -62,6 +63,25 @@ def morning_run(
         tool="forecast (code)",
     )
 
+    cuts: list[dict] = []
+    if restaurant.cash_budget is not None and needed:
+        total = sum((p.order_quantity * p.unit_price for p in needed), Decimal(0))
+        if total > Decimal(restaurant.cash_budget):
+            kept, cuts = budget.apply(
+                needed,
+                Decimal(restaurant.cash_budget),
+                budget.sales_per_day(db, restaurant.id, today),
+            )
+            plan = kept
+            _step(
+                run,
+                "budget",
+                f"Orders would cost ETB {money(total):,}, above the ETB "
+                f"{money(restaurant.cash_budget):,} cash available. Kept the items that run "
+                f"out first; " + "; ".join(f"{c['item']} {c['action']}" for c in cuts) + ".",
+                tool="budget (code)",
+                cuts=cuts,
+            )
     sent, held, failed = [], [], []
     for supplier_id, lines in forecast.plan_by_supplier(plan).items():
         supplier = db.get(Supplier, supplier_id)
@@ -110,8 +130,20 @@ def morning_run(
         lines.append("")
     if failed:
         lines.append(f"Approved but not emailed ({len(failed)}): check Google in Settings.")
+    if cuts:
+        lines.append(f"Cash available today is ETB {money(restaurant.cash_budget):,}, so:")
+        lines += [f"- {c['item']}: {c['action']} ({c['why']})" for c in cuts]
+        lines.append("")
     if not (sent or held or failed):
         lines.append("Stock is sufficient. No orders needed today.")
+    to_count = counts.suggested(db, restaurant)
+    if to_count:
+        lines.append(
+            "Please count today (most value at risk): "
+            + ", ".join(c["item"] for c in to_count)
+            + "."
+        )
+        lines.append("")
     lines.append("Opening a review link never approves anything; you confirm in the app.")
     subject = (
         f"{len(sent)} order(s) sent, {len(held)} need you"
@@ -133,6 +165,12 @@ def morning_run(
     except mailer.MailError as exc:
         _step(run, "email_summary", f"Summary not emailed: {exc}", tool="gmail")
 
+    if today.weekday() == 0 and not force_key:  # Monday: weekly owner report
+        try:
+            report.send(db, restaurant, f"weekly:{restaurant.id}:{today.isoformat()}")
+            _step(run, "weekly_report", "Weekly owner report emailed.", tool="gmail")
+        except mailer.MailError as exc:
+            _step(run, "weekly_report", f"Weekly report not emailed: {exc}", tool="gmail")
     run.status, run.reply_text = "ok", subject
     run.finished_at = now()
     run.duration_ms = int((time.perf_counter() - started) * 1000)

@@ -339,3 +339,56 @@ def test_accepted_price_rise_updates_dish_costs_but_disputes_do_not(db, monkeypa
         )
     )
     assert p.agreed_price == D("246.00")
+
+
+def test_smart_counts_skip_items_counted_today_and_rank_by_value(db, client):
+    from app.services import counts
+
+    r = restaurant(db)
+    first = counts.suggested(db, r)
+    assert len(first) == 3 and first[0]["score"] >= first[1]["score"] >= first[2]["score"]
+    top = item(db, first[0]["item"])
+    counts.record_count(db, r, top, D(top.on_hand), "kitchen")
+    assert top.name not in [c["item"] for c in counts.suggested(db, r)]
+    body = client.get("/v1/counts/suggested", headers=login(client, "kitchen@demo-bistro.test"))
+    assert body.status_code == 200 and len(body.json()["items"]) == 3
+
+
+def test_weekly_report_counts_disputes_and_supplier_reliability(db, client, monkeypatch, fake_mail):
+    _check(db, monkeypatch, _merkato_invoice())
+    db.commit()
+    h = login(client)
+    r = client.get("/v1/reports/weekly", headers=h).json()
+    assert r["money"]["disputed"] == 4150.0 and r["money"]["recovered"] == 0.0
+    merkato = next(s for s in r["suppliers"] if s["supplier"] == "Merkato Wholesale")
+    assert merkato == {
+        "supplier": "Merkato Wholesale",
+        "deliveries": 1,
+        "complete_on_time": 0,
+        "disputes": 1,
+        "score": 0,
+    }
+    assert client.post("/v1/reports/weekly/send", headers=h).status_code == 200
+    assert fake_mail[-1].kind == "weekly_report" and "4,150" in fake_mail[-1].body
+    staff = login(client, "kitchen@demo-bistro.test")
+    assert client.get("/v1/reports/weekly", headers=staff).status_code == 403
+
+
+def test_short_cash_keeps_most_urgent_items_and_explains_the_rest(db, fake_mail):
+    r = restaurant(db)
+    r.cash_budget = D(10500)  # the four needed items cost ETB 13,210
+    run = _morning(db)
+    step = next(s for s in run.steps if s["name"] == "budget")
+    cuts = {c["item"]: c for c in step["cuts"]}
+    ordered = {
+        line.calculation["item_name"]: line.quantity
+        for o in db.scalars(select(PurchaseOrder).where(PurchaseOrder.number > 1))
+        for line in o.lines
+    }
+    total = sum(o.total for o in db.scalars(select(PurchaseOrder).where(PurchaseOrder.number > 1)))
+    assert total <= D(10500) and cuts
+    assert "Chicken" in ordered  # the item that runs out soonest is kept
+    for name, c in cuts.items():
+        assert c["why"] and (name not in ordered or ordered[name] == D(str(c["to"])))
+    summary = next(e for e in fake_mail if e.kind == "summary")
+    assert "Cash available today is ETB 10,500.00" in summary.body

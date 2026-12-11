@@ -8,6 +8,11 @@ An AI agent that does a restaurant purchasing manager's job, from sales to settl
 - **Follows the owner's spending rules**: orders inside the rules are emailed to suppliers automatically (Gmail + Calendar); the rest wait for the manager, with the reason. Five permission modes: once, task, time window, always, deny.
 - **Checks invoices**: Gemini reads the invoice photo, code compares it with the order and the confirmed delivery (three-way match), and drafts a credit request for any overcharge.
 - **Checks for late deliveries at 15:00** and drafts reminders for approval.
+- **Handles supplier changes**: when a supplier says only part will arrive, it finds the run-out day and sales at risk, and drafts an emergency order from a backup supplier (always needs approval).
+- **Watches dish margins**: accepted price changes update each dish's food cost; dishes above the target are flagged.
+- **Smart stock counts**: suggests the 3 items most worth counting today.
+- **Budget-limited ordering**: when cash is short, keeps what runs out first and explains what was cut or postponed.
+- **Weekly owner report** every Monday: money disputed and recovered, stock gaps, orders, supplier reliability, AI cost.
 - **Records everything**: every run, tool call, permission decision, AI model and token count.
 
 **Live:** https://brain3.eyubirhanu.site · **API health:** https://api.brain3.eyubirhanu.site/health
@@ -46,4 +51,4 @@ The kitchen staff login can only record deliveries and counts; approving is refu
 - [API routes](docs/API.md)
 
 ## Tests
-`cd apps/api && pytest`: 22 tests covering the business rules (duplicate imports, pack rounding, late orders, three-way match amounts, duplicate invoices, expired and reused approvals, edits after approval, policy holds, staff permissions, injected instructions) and the agent loop (tool use, model fallback, no API key).
+`cd apps/api && pytest`: 27 tests covering the business rules (duplicate imports, pack rounding, late orders, three-way match amounts, duplicate invoices, expired and reused approvals, edits after approval, policy holds, staff permissions, injected instructions, stockout recovery, dish margins, smart counts, budget cuts, weekly report) and the agent loop (tool use, model fallback, no API key).

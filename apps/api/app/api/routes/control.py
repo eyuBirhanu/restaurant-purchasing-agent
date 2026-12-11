@@ -27,7 +27,7 @@ from app.models import (
     StockCount,
     Supplier,
 )
-from app.services import agent, mailer, runs
+from app.services import agent, mailer, report, runs
 from app.services.common import local_today, log
 from app.services.google import credential, now
 
@@ -78,6 +78,7 @@ class Policies(BaseModel):
     holiday_uplift_pct: Decimal = Field(ge=-50, le=200)
     rain_uplift_pct: Decimal = Field(ge=-50, le=200)
     target_food_cost_pct: Decimal = Field(default=Decimal(35), gt=0, le=100)
+    cash_budget: Decimal | None = Field(default=None, ge=0, le=10_000_000)
 
 
 def _policies(r) -> dict:
@@ -480,3 +481,23 @@ def dashboard(ctx: Current = Depends(current), db: Session = Depends(get_db)):
             "last_error": cred.last_error if cred else None,
         },
     }
+
+
+# ----- weekly owner report -----
+@router.get("/reports/weekly", tags=["report"])
+def weekly_report(ctx: Current = Depends(manager), db: Session = Depends(get_db)):
+    r = report.build(db, ctx.restaurant)
+    return r | {"text": report.to_text(r)}
+
+
+@router.post("/reports/weekly/send", tags=["report"])
+def send_weekly_report(ctx: Current = Depends(manager), db: Session = Depends(get_db)):
+    """Email the report now (it's also sent automatically every Monday at 07:00)."""
+    key = f"weekly:{ctx.restaurant.id}:manual:{now().strftime('%Y%m%d%H%M%S')}"
+    try:
+        r = report.send(db, ctx.restaurant, key)
+    except mailer.MailError as exc:
+        db.commit()
+        raise AppError(502, "send_failed", str(exc)) from exc
+    db.commit()
+    return r

@@ -32,4 +32,8 @@ All `/v1` routes need `Authorization: Bearer <token>` from `POST /v1/auth/login`
 | POST | `/v1/agent/run-morning` · `/run-followup` | Run the scheduled jobs now (M) |
 | GET | `/v1/activity` · `/v1/emails` · POST `/v1/emails/{id}/send` | Activity feed, outbox, approve a reminder (M) |
 | POST | `/cron/morning-check` · `/cron/delivery-followup` | Scheduler only (`X-Cron-Secret`); once per day each |
+| POST | `/v1/orders/{id}/supplier-update` | Supplier reply (simulated in the demo) → run-out day, sales at risk, emergency order (M) |
+| GET | `/v1/counts/suggested` | The 3 items most worth counting today |
+| GET | `/v1/margins` | Food cost and margin per dish, now and if today's quotes are accepted |
+| GET · POST | `/v1/reports/weekly` · `/send` | Weekly owner report; email it now (M) |
 | GET | `/health` | Server and database status |

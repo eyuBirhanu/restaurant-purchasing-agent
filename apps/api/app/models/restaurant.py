@@ -30,3 +30,5 @@ class Restaurant(IdMixin, TimestampMixin, Base):
     review_period_days: Mapped[int] = mapped_column(default=1)
     # Dish margin watch: alert when ingredients cost more than this share of the menu price.
     target_food_cost_pct: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=Decimal("35"))
+    # Cash available for purchases today. Empty = no limit. Short cash → prioritised orders.
+    cash_budget: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))

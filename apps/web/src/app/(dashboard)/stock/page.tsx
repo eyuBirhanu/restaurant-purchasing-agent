@@ -25,6 +25,7 @@ export default function StockPage() {
   const { user } = useMe();
   const items = useApi<{ items: Item[] }>("/v1/items");
   const counts = useApi<{ counts: Count[] }>("/v1/counts");
+  const suggested = useApi<{ items: { item_id: string; item: string; unit: string; reason: string }[] }>("/v1/counts/suggested");
   const act = useAction();
   const [itemId, setItemId] = useState("");
   const [value, setValue] = useState("");
@@ -45,6 +46,7 @@ export default function StockPage() {
     setValue("");
     items.reload();
     counts.reload();
+    suggested.reload();
   }
   async function resolve(id: string, reason: string) {
     if (await act.run(() => api(`/v1/counts/${id}/resolve`, { method: "POST", json: { reason } }))) counts.reload();
@@ -57,6 +59,20 @@ export default function StockPage() {
         <Card className="lg:col-span-1">
           <CardHeader title={mode === "count" ? "Quick count" : "Record waste"} description={mode === "count" ? "Count an item on the shelf" : "Spoiled or thrown away"} />
           <form onSubmit={submit} className="space-y-3 px-5 py-4">
+            {mode === "count" && !!suggested.data?.items.length && (
+              <div className="rounded-md bg-brand-50 p-3">
+                <p className="text-xs font-medium text-brand-800">Count these today: most value at risk</p>
+                <div className="mt-2 space-y-1.5">
+                  {suggested.data.items.map((c) => (
+                    <button type="button" key={c.item_id} onClick={() => setItemId(c.item_id)}
+                      className={`block w-full rounded-md bg-white px-2.5 py-1.5 text-left text-sm ring-1 ${itemId === c.item_id ? "ring-brand-600" : "ring-slate-200"}`}>
+                      <span className="font-medium">{c.item}</span>
+                      <span className="block text-[11px] text-slate-500">{c.reason}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-1 rounded-md bg-slate-100 p-1 text-xs">
               {(["count", "waste"] as const).map((m) => (
                 <button type="button" key={m} onClick={() => setMode(m)} className={`rounded py-1.5 font-medium ${mode === m ? "bg-white shadow-sm" : "text-slate-500"}`}>

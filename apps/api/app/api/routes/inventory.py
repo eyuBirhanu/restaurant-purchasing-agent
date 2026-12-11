@@ -136,6 +136,12 @@ def add_count(body: CountBody, ctx: Current = Depends(current), db: Session = De
     return S.count(db, count)
 
 
+@router.get("/counts/suggested")
+def suggested_counts(ctx: Current = Depends(current), db: Session = Depends(get_db)):
+    """The 3 items most worth counting today (most value that could be wrong)."""
+    return {"items": counts.suggested(db, ctx.restaurant)}
+
+
 @router.get("/counts")
 def list_counts(ctx: Current = Depends(current), db: Session = Depends(get_db)):
     rows = db.scalars(

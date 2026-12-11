@@ -89,3 +89,46 @@ def resolve(
         by=by,
     )
     return count
+
+
+def suggested(db: Session, restaurant: Restaurant, limit: int = 3) -> list[dict]:
+    """The items most worth counting today: value that could be wrong since the last count.
+
+    score = daily use × unit cost × days since last count (max 14), doubled after a gap.
+    """
+    from app.services import forecast
+
+    today = local_today(restaurant)
+    usage = forecast.daily_usage(db, restaurant.id, today)
+    out = []
+    for item in db.scalars(select(Item).where(Item.restaurant_id == restaurant.id)):
+        last = db.scalar(
+            select(StockCount)
+            .where(StockCount.item_id == item.id)
+            .order_by(StockCount.created_at.desc())
+            .limit(1)
+        )
+        days = min((today - last.counted_on).days, 14) if last else 14
+        if days == 0:
+            continue
+        per_day = sum(usage.get(item.id, {}).values(), Decimal(0)) / forecast.HISTORY_DAYS
+        value = per_day * unit_cost(db, item) * days
+        had_gap = bool(last and last.gap_quantity < 0)
+        score = value * (2 if had_gap else 1)
+        reason = (
+            f"about ETB {money(per_day * unit_cost(db, item)):,.0f} used a day; "
+            + (f"last counted {days} day(s) ago" if last else "not counted for 2 weeks")
+            + ("; the last count had a gap" if had_gap else "")
+        )
+        out.append(
+            {
+                "item_id": item.id,
+                "item": item.name,
+                "unit": item.unit,
+                "score": float(money(score)),
+                "reason": reason,
+                "expected": float(item.on_hand),
+            }
+        )
+    out.sort(key=lambda x: -x["score"])
+    return out[:limit]
