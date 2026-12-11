@@ -1,29 +1,43 @@
-// Mirrors the backend schemas (apps/api/app/schemas).
+export type Role = "manager" | "staff";
+export type User = { id: string; email: string; name: string; role: Role };
 
-export type StockStatus = "ok" | "low" | "out";
+export type Check = { code: string; ok: boolean; detail: string };
+export type Calculation = {
+  text?: string; formula?: string; daily_need?: number; lead_days?: number; review_days?: number;
+  need?: number; safety?: number; on_hand?: number; on_order_in_time?: number; on_order_late?: number;
+  shortfall?: number; pack_size?: number; order_quantity?: number; trend?: number; item_name?: string;
+  days?: { date: string; base: number; holiday: string | null; rain: number | null; forecast: number }[];
+};
 
-export type OrderStatus =
-  | "draft" | "awaiting_approval" | "approved" | "sent" | "confirmed"
-  | "delivered" | "late" | "failed" | "rejected" | "cancelled";
+export type Order = {
+  id: string; number: number; status: string; total: number;
+  supplier: { id: string; name: string; email: string };
+  order_date: string; expected_delivery: string | null; sent_at: string | null; reason: string | null;
+  policy: { allowed?: boolean; checks?: Check[]; reasons?: string[]; decision?: string };
+  version: number; last_error: string | null; run_key: string | null; created_at: string; line_count: number;
+  lines?: { id: string; item_id: string; item: string; unit: string; quantity: number; unit_price: number;
+    received_quantity: number | null; calculation: Calculation }[];
+  receipt?: { received_by: string; received_on: string; note: string | null } | null;
+  invoice_id?: string | null;
+};
 
-export type GrantMode = "once" | "task" | "window" | "always" | "deny";
+export type Finding = {
+  item: string; unit: string; ordered: number; received: number; billed: number;
+  agreed_price: number; billed_price: number; problems: string[]; amount: number;
+};
 
-export interface Item {
-  id: string; name: string; category: string; unit: string;
-  on_hand: number; par_level: number; reorder_point: number; status: StockStatus;
-  preferred_supplier: string | null; earliest_expiry: string | null;
-}
+export type Invoice = {
+  id: string; invoice_number: string; status: string; supplier: string | null;
+  order: { id: string; number: number } | null; invoice_total: number; disputed_total: number; created_at: string;
+  credit: { id: string; status: string; amount: number; subject: string; body: string; sent_at: string | null } | null;
+  findings?: Finding[]; review_notes?: string[]; ai?: { model: string; input_tokens: number; output_tokens: number; ms: number };
+  lines?: { description: string; quantity: number; unit: string | null; unit_price: number; line_total: number; matched: boolean }[];
+};
 
-export interface OrderLine { item: string; unit: string; quantity: number; unit_price: number; calculation: string | null }
+export type Step = { step: number; name: string; result?: string; tool?: string; model?: string; tokens?: number;
+  ms?: number; ok?: boolean; args?: Record<string, unknown> };
+export type Run = { id: string; trigger: string; status: string; input: string | null; reply: string | null;
+  steps: Step[]; input_tokens: number; output_tokens: number; duration_ms: number; created_at: string; error: string | null };
 
-export interface Order {
-  id: string; number: number; supplier: string; status: OrderStatus; total: number;
-  reason: string | null; expected_delivery: string | null; created_at: string; lines: OrderLine[];
-}
-
-export interface ActivityEntry {
-  id: string; created_at: string; actor: "agent" | "manager" | "system";
-  action: string; summary: string; status: "ok" | "blocked" | "failed";
-}
-
-export interface ApiError { error: { code: string; message: string; request_id?: string } }
+export type Activity = { id: string; actor: string; action: string; summary: string; status: string;
+  run_id: string | null; created_at: string };

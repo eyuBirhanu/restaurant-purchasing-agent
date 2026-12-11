@@ -135,10 +135,23 @@ class Tools:
         signals = live_signals(self.restaurant, self.today, self.today + timedelta(days=7))
         plan = forecast.build_plan(self.db, self.restaurant, self.today, signals)
         line = next(p for p in plan if p.item.id == item.id)
+        u = item.unit
+        explanation = (
+            f"Forecast use over the next {line.lead_days + line.review_days} days (until the "
+            f"following delivery): {line.need:f} {u}. Plus safety buffer {line.safety:f} {u}, "
+            f"minus {line.on_hand:f} {u} in stock, minus {line.on_order_in_time:f} {u} arriving "
+            f"in time = {line.shortfall:f} {u} short. Rounded up to packs of "
+            f"{item.pack_size:f}: order {line.order_quantity:f} {u}."
+        )
+        if line.on_order_late:
+            explanation += (
+                f" {line.on_order_late:f} {u} on order is not counted: it won't arrive in time "
+                "or was short-delivered."
+            )
         return {
             "item": item.name,
-            "unit": item.unit,
             "supplier": line.supplier.name if line.supplier else None,
+            "explanation": explanation,
             "calculation": line.calculation(),
         }
 

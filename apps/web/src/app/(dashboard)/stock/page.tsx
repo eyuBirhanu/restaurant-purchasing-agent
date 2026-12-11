@@ -1,0 +1,140 @@
+"use client";
+
+import { useState } from "react";
+import { Boxes, ClipboardCheck, Trash2 } from "lucide-react";
+import { api } from "@/lib/api";
+import { useAction, useApi } from "@/lib/use-api";
+import { dateTime, etb, qty } from "@/lib/format";
+import { useMe } from "@/components/auth";
+import { PageHeader } from "@/components/layout/page-header";
+import { Card, CardHeader } from "@/components/ui/card";
+import { Badge, StatusBadge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { ErrorNote, LoadingRows } from "@/components/ui/feedback";
+import { Table, Td, Th, THead } from "@/components/ui/table";
+
+type Item = { id: string; name: string; unit: string; category: string; on_hand: number; safety_stock: number;
+  pack_size: number; unit_cost: number; supplier: string | null; low: boolean };
+type Count = { id: string; item: string; unit: string; counted_on: string; expected: number; counted: number;
+  gap: number; gap_value: number; status: string; reason: string | null; note: string | null; counted_by: string; created_at: string };
+
+const REASONS = [["recount", "Counted again"], ["waste", "Unrecorded waste"], ["staff_meal", "Staff meals"], ["investigate", "Investigate later"]];
+
+export default function StockPage() {
+  const { user } = useMe();
+  const items = useApi<{ items: Item[] }>("/v1/items");
+  const counts = useApi<{ counts: Count[] }>("/v1/counts");
+  const act = useAction();
+  const [itemId, setItemId] = useState("");
+  const [value, setValue] = useState("");
+  const [mode, setMode] = useState<"count" | "waste">("count");
+  const [result, setResult] = useState<Count | null>(null);
+  const selected = items.data?.items.find((i) => i.id === itemId);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!itemId || value === "") return;
+    if (mode === "count") {
+      const r = await act.run(() => api<Count>("/v1/counts", { method: "POST", json: { item_id: itemId, counted: Number(value) } }));
+      if (r) setResult(r);
+    } else {
+      const r = await act.run(() => api("/v1/movements", { method: "POST", json: { item_id: itemId, quantity: Number(value), reason: "waste" } }));
+      if (r) setResult(null);
+    }
+    setValue("");
+    items.reload();
+    counts.reload();
+  }
+  async function resolve(id: string, reason: string) {
+    if (await act.run(() => api(`/v1/counts/${id}/resolve`, { method: "POST", json: { reason } }))) counts.reload();
+  }
+
+  return (
+    <>
+      <PageHeader title="Stock & counts" description="Stock is a ledger: sales, deliveries, waste and counts. A count shows what's missing, in birr." />
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Card className="lg:col-span-1">
+          <CardHeader title={mode === "count" ? "Quick count" : "Record waste"} description={mode === "count" ? "Count an item on the shelf" : "Spoiled or thrown away"} />
+          <form onSubmit={submit} className="space-y-3 px-5 py-4">
+            <div className="grid grid-cols-2 gap-1 rounded-md bg-slate-100 p-1 text-xs">
+              {(["count", "waste"] as const).map((m) => (
+                <button type="button" key={m} onClick={() => setMode(m)} className={`rounded py-1.5 font-medium ${mode === m ? "bg-white shadow-sm" : "text-slate-500"}`}>
+                  {m === "count" ? "Count" : "Waste"}
+                </button>
+              ))}
+            </div>
+            <select value={itemId} onChange={(e) => setItemId(e.target.value)} required className="h-11 w-full rounded-md border border-slate-300 px-3 text-sm">
+              <option value="">Choose an item…</option>
+              {items.data?.items.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
+            </select>
+            <div className="flex items-center gap-2">
+              <input type="number" inputMode="decimal" min={0} step="any" value={value} onChange={(e) => setValue(e.target.value)} required
+                placeholder={mode === "count" ? "How much is there?" : "How much was thrown away?"} className="h-11 flex-1 rounded-md border border-slate-300 px-3 text-sm" />
+              <span className="w-12 text-sm text-slate-500">{selected?.unit}</span>
+            </div>
+            <ErrorNote message={act.error} />
+            <Button type="submit" className="h-11 w-full" disabled={act.busy}>
+              {mode === "count" ? <><ClipboardCheck className="size-4" /> Save count</> : <><Trash2 className="size-4" /> Record waste</>}
+            </Button>
+            {result && (
+              <div className={`rounded-md p-3 text-sm ${result.gap < 0 ? "bg-red-50 text-red-800" : "bg-green-50 text-green-800"}`}>
+                {result.gap < 0
+                  ? <>{result.item} is <strong>{qty(Math.abs(result.gap), result.unit)}</strong> below expected (<strong>{etb(Math.abs(result.gap_value))}</strong>). Expected {qty(result.expected, result.unit)}, counted {qty(result.counted, result.unit)}. No recorded waste explains it; please confirm below.</>
+                  : <>{result.item}: count saved. Matches the ledger{result.gap > 0 ? ` (+${qty(result.gap, result.unit)})` : ""}.</>}
+              </div>
+            )}
+          </form>
+        </Card>
+
+        <Card className="lg:col-span-2">
+          <CardHeader title="Stock gaps" description="Never called theft: recipes, waste and counting errors all cause gaps." />
+          {counts.loading ? <LoadingRows /> : !counts.data?.counts.some((c) => c.gap !== 0) ? (
+            <EmptyState icon={ClipboardCheck} title="No gaps" description="Counts match what the ledger expects." />
+          ) : (
+            <ul className="divide-y divide-slate-100">
+              {counts.data.counts.filter((c) => c.gap !== 0).map((c) => (
+                <li key={c.id} className="px-5 py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-sm"><strong>{c.item}</strong>: expected {qty(c.expected, c.unit)}, counted {qty(c.counted, c.unit)} ·{" "}
+                      <span className={c.gap < 0 ? "font-medium text-red-700" : "text-green-700"}>{qty(c.gap, c.unit)} ({etb(c.gap_value)})</span></p>
+                    <StatusBadge status={c.status} />
+                  </div>
+                  <p className="text-xs text-slate-500">{dateTime(c.created_at)} · {c.counted_by}{c.reason && ` · reason: ${REASONS.find((r) => r[0] === c.reason)?.[1]}`}</p>
+                  {c.status === "open" && user.role === "manager" && (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {REASONS.map(([r, text]) => <Button key={r} size="sm" variant="secondary" disabled={act.busy} onClick={() => resolve(c.id, r)}>{text}</Button>)}
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </div>
+
+      <Card className="mt-4">
+        <CardHeader title="Stock levels" />
+        {items.loading ? <LoadingRows rows={8} /> : !items.data?.items.length ? (
+          <EmptyState icon={Boxes} title="No items" description="Items appear here once added." />
+        ) : (
+          <Table>
+            <THead><tr><Th>Item</Th><Th className="hidden sm:table-cell">Category</Th><Th className="text-right">In stock</Th><Th className="text-right">Safety level</Th><Th className="hidden text-right sm:table-cell">Cost</Th><Th className="hidden md:table-cell">Supplier</Th></tr></THead>
+            <tbody>
+              {items.data.items.map((i) => (
+                <tr key={i.id}>
+                  <Td className="font-medium">{i.name} {i.low && <Badge tone="warn">low</Badge>}</Td>
+                  <Td className="hidden capitalize text-slate-500 sm:table-cell">{i.category}</Td>
+                  <Td className="text-right tabular-nums">{qty(i.on_hand, i.unit)}</Td>
+                  <Td className="text-right tabular-nums text-slate-500">{qty(i.safety_stock, i.unit)}</Td>
+                  <Td className="hidden text-right tabular-nums sm:table-cell">{etb(i.unit_cost)}/{i.unit}</Td>
+                  <Td className="hidden text-slate-600 md:table-cell">{i.supplier}</Td>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+        )}
+      </Card>
+    </>
+  );
+}

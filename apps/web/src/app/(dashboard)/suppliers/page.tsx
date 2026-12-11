@@ -1,17 +1,50 @@
+"use client";
+
 import { Truck } from "lucide-react";
+import { useApi } from "@/lib/use-api";
+import { etb } from "@/lib/format";
 import { PageHeader } from "@/components/layout/page-header";
-import { Card } from "@/components/ui/card";
+import { Card, CardHeader } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
+import { ErrorNote, LoadingRows } from "@/components/ui/feedback";
 
-export const metadata = { title: "Suppliers" };
+type Supplier = { id: string; name: string; email: string; lead_time_days: number; approved: boolean;
+  prices: { item: string; unit: string; quoted: number; agreed: number }[] };
 
-export default function Page() {
+export default function SuppliersPage() {
+  const { data, error, loading } = useApi<{ suppliers: Supplier[] }>("/v1/suppliers");
   return (
     <>
-      <PageHeader title="Suppliers" description="Who you buy from, their delivery times and prices." />
-      <Card>
-        <EmptyState icon={Truck} title="No suppliers yet" description="Add suppliers with their email and delivery time." />
-      </Card>
+      <PageHeader title="Suppliers" description="Agreed prices are what the invoice check compares against. Quoted prices above them are flagged." />
+      <ErrorNote message={error?.message} />
+      {loading ? <Card><LoadingRows /></Card> : !data?.suppliers.length ? (
+        <Card><EmptyState icon={Truck} title="No suppliers" description="Suppliers appear here once added." /></Card>
+      ) : (
+        <div className="grid gap-4 md:grid-cols-2">
+          {data.suppliers.map((s) => (
+            <Card key={s.id}>
+              <CardHeader title={s.name} description={`${s.email} · delivers in ${s.lead_time_days} day(s)`}
+                action={<Badge tone={s.approved ? "ok" : "warn"}>{s.approved ? "approved" : "not approved"}</Badge>} />
+              <table className="w-full text-sm">
+                <thead className="text-xs text-slate-500"><tr><th className="px-5 py-2 text-left font-medium">Item</th><th className="py-2 text-right font-medium">Agreed</th><th className="px-5 py-2 text-right font-medium">Quoted today</th></tr></thead>
+                <tbody>
+                  {s.prices.map((p) => {
+                    const rise = p.agreed ? ((p.quoted - p.agreed) / p.agreed) * 100 : 0;
+                    return (
+                      <tr key={p.item} className="border-t border-slate-100">
+                        <td className="px-5 py-2">{p.item}</td>
+                        <td className="py-2 text-right tabular-nums">{etb(p.agreed)}/{p.unit}</td>
+                        <td className="px-5 py-2 text-right tabular-nums">{etb(p.quoted)} {rise > 0.05 && <Badge tone="danger">+{rise.toFixed(1)}%</Badge>}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </Card>
+          ))}
+        </div>
+      )}
     </>
   );
 }

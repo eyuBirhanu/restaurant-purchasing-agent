@@ -345,6 +345,17 @@ def dashboard(ctx: Current = Depends(current), db: Session = Depends(get_db)):
         )
     )
     items = list(db.scalars(select(Item).where(Item.restaurant_id == rid)))
+    checked = set(db.scalars(select(Invoice.order_id).where(Invoice.restaurant_id == rid)))
+    to_check = [
+        o
+        for o in db.scalars(
+            select(PurchaseOrder).where(
+                PurchaseOrder.restaurant_id == rid,
+                PurchaseOrder.status.in_(("partly_received", "received")),
+            )
+        )
+        if o.id not in checked
+    ]
     disputed_open = sum(
         (Decimal(c.amount) for c in credits.values() if c.status in ("draft", "sent")), Decimal(0)
     )
@@ -408,6 +419,18 @@ def dashboard(ctx: Current = Depends(current), db: Session = Depends(get_db)):
                 "below expected.",
             }
             for g in gaps
+        ]
+        + [
+            {
+                "kind": "order",
+                "id": o.id,
+                "title": f"Check the invoice: order #{o.number}, "
+                f"{db.get(Supplier, o.supplier_id).name}",
+                "amount": None,
+                "detail": "Delivered. Upload the invoice photo to compare it with the order "
+                "and what arrived.",
+            }
+            for o in to_check
         ]
         + [
             {

@@ -1,0 +1,183 @@
+"use client";
+
+import Link from "next/link";
+import { Fragment, useState } from "react";
+import { useParams, useRouter } from "next/navigation";
+import { ArrowLeft, Camera, ChevronDown, ChevronRight, PackageCheck, Pencil } from "lucide-react";
+import { api } from "@/lib/api";
+import { useAction, useApi } from "@/lib/use-api";
+import { dateTime, day, etb, label, qty } from "@/lib/format";
+import type { Invoice, Order } from "@/lib/types";
+import { useMe } from "@/components/auth";
+import { PageHeader } from "@/components/layout/page-header";
+import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { StatusBadge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { ErrorNote, LoadingRows, Spinner } from "@/components/ui/feedback";
+import { Table, Td, Th, THead } from "@/components/ui/table";
+import { CalculationView } from "@/components/calculation";
+import { DecisionPanel, type DecisionBody } from "@/components/decision-panel";
+
+export function OrderDetail() {
+  const { id } = useParams<{ id: string }>();
+  const router = useRouter();
+  const { user } = useMe();
+  const isManager = user.role === "manager";
+  const { data: order, error, loading, setData } = useApi<Order>(`/v1/orders/${id}`);
+  const decision = useAction();
+  const receipt = useAction();
+  const upload = useAction();
+  const edit = useAction();
+  const [open, setOpen] = useState<string | null>(null);
+  const [received, setReceived] = useState<Record<string, string>>({});
+  const [editing, setEditing] = useState<{ line: string; value: string } | null>(null);
+
+  if (loading) return <Card><LoadingRows rows={6} /></Card>;
+  if (!order) return <ErrorNote message={error?.message ?? "Order not found."} />;
+  const lines = order.lines ?? [];
+  const editable = isManager && ["draft", "awaiting_approval", "approved"].includes(order.status);
+
+  async function decide(body: DecisionBody) {
+    const r = await decision.run(() => api<{ order: Order; sent: number[] }>(`/v1/orders/${id}/decision`, { method: "POST", json: body }));
+    if (r) setData(r.order);
+  }
+  async function retry() {
+    const r = await decision.run(() => api<{ order: Order }>(`/v1/orders/${id}/retry-send`, { method: "POST" }));
+    if (r) setData(r.order);
+  }
+  async function saveEdit() {
+    if (!editing) return;
+    const r = await edit.run(() => api<Order>(`/v1/orders/${id}/lines`, { method: "PATCH", json: { line_id: editing.line, quantity: Number(editing.value) } }));
+    if (r) { setData(r); setEditing(null); }
+  }
+  async function confirmReceipt(e: React.FormEvent) {
+    e.preventDefault();
+    const body = Object.fromEntries(lines.map((l) => [l.id, Number(received[l.id] ?? l.quantity)]));
+    const r = await receipt.run(() => api<Order>(`/v1/orders/${id}/receipt`, { method: "POST", json: { lines: body } }));
+    if (r) setData(r);
+  }
+  async function uploadInvoice(file: File) {
+    const form = new FormData();
+    form.append("file", file);
+    const r = await upload.run(() => api<{ invoice: Invoice; duplicate: boolean }>(`/v1/orders/${id}/invoice`, { method: "POST", body: form }));
+    if (r) router.push(`/invoices/${r.invoice.id}${r.duplicate ? "?duplicate=1" : ""}`);
+  }
+
+  return (
+    <>
+      <Link href="/orders" className="mb-3 inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-800"><ArrowLeft className="size-3" /> Orders</Link>
+      <PageHeader
+        title={`Order #${order.number} · ${order.supplier.name}`}
+        description={`${etb(order.total)} · ordered ${day(order.order_date)} · delivery ${day(order.expected_delivery)}`}
+        actions={<StatusBadge status={order.status} />}
+      />
+      <div className="space-y-4">
+        {order.reason && <p className="text-sm text-slate-600"><span className="font-medium text-slate-800">Why: </span>{order.reason}</p>}
+        {order.last_error && (
+          <div className="space-y-2"><ErrorNote message={order.last_error} />
+            {isManager && order.status === "approved" && <Button size="sm" variant="secondary" onClick={retry} disabled={decision.busy}>Retry sending</Button>}
+          </div>
+        )}
+
+        {isManager && order.status === "awaiting_approval" && (
+          <Card><CardHeader title="Your decision" description="The backend checks this permission before anything is sent. Opening this page approves nothing." />
+            <CardBody><DecisionPanel order={order} busy={decision.busy} error={decision.error} onDecide={decide} /></CardBody>
+          </Card>
+        )}
+
+        <Card>
+          <CardHeader title="Items" description="Click an item to see how the quantity was calculated" />
+          <Table>
+            <THead><tr><Th className="w-8" /><Th>Item</Th><Th className="text-right">Ordered</Th><Th className="text-right">Price</Th><Th className="text-right">Line total</Th><Th className="text-right">Received</Th></tr></THead>
+            <tbody>
+              {lines.map((l) => (
+                <Fragment key={l.id}>
+                  <tr className="cursor-pointer hover:bg-slate-50" onClick={() => setOpen(open === l.id ? null : l.id)}>
+                    <Td>{open === l.id ? <ChevronDown className="size-4 text-slate-400" /> : <ChevronRight className="size-4 text-slate-400" />}</Td>
+                    <Td className="font-medium">{l.item}</Td>
+                    <Td className="text-right tabular-nums" onClick={(e) => editable && e.stopPropagation()}>
+                      {editing?.line === l.id ? (
+                        <span className="inline-flex items-center gap-1">
+                          <input type="number" min={0} step="any" value={editing.value} onChange={(e) => setEditing({ line: l.id, value: e.target.value })} className="h-7 w-20 rounded border border-slate-300 px-1 text-right" />
+                          <Button size="sm" onClick={saveEdit} disabled={edit.busy}>Save</Button>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1">{qty(l.quantity, l.unit)}
+                          {editable && <button aria-label="Edit quantity" onClick={() => setEditing({ line: l.id, value: String(l.quantity) })}><Pencil className="size-3 text-slate-400" /></button>}
+                        </span>
+                      )}
+                    </Td>
+                    <Td className="text-right tabular-nums">{etb(l.unit_price, 2)}</Td>
+                    <Td className="text-right tabular-nums">{etb(l.quantity * l.unit_price)}</Td>
+                    <Td className="text-right tabular-nums">{l.received_quantity === null ? "-" : (
+                      <span className={l.received_quantity < l.quantity ? "font-medium text-red-700" : ""}>{qty(l.received_quantity, l.unit)}</span>)}</Td>
+                  </tr>
+                  {open === l.id && <tr><td colSpan={6} className="border-b border-slate-100 bg-slate-50/50 px-6 py-4"><CalculationView calc={l.calculation} unit={l.unit} /></td></tr>}
+                </Fragment>
+              ))}
+            </tbody>
+          </Table>
+          {edit.error && <div className="p-3"><ErrorNote message={edit.error} /></div>}
+          {editable && <p className="px-5 py-2 text-xs text-slate-500">Editing a quantity cancels any earlier approval; the order is checked again.</p>}
+        </Card>
+
+        {["sent", "partly_received"].includes(order.status) && !order.receipt && (
+          <Card>
+            <CardHeader title="Confirm delivery" description="Enter what actually arrived. The invoice is checked against this." />
+            <form onSubmit={confirmReceipt} className="space-y-3 px-5 py-4">
+              {lines.map((l) => (
+                <label key={l.id} className="flex items-center justify-between gap-3 text-sm">
+                  <span>{l.item} <span className="text-xs text-slate-500">(ordered {qty(l.quantity, l.unit)})</span></span>
+                  <span className="flex items-center gap-1">
+                    <input type="number" inputMode="decimal" min={0} step="any" defaultValue={l.quantity}
+                      onChange={(e) => setReceived((r) => ({ ...r, [l.id]: e.target.value }))}
+                      className="h-10 w-24 rounded-md border border-slate-300 px-2 text-right" />
+                    <span className="w-10 text-xs text-slate-500">{l.unit}</span>
+                  </span>
+                </label>
+              ))}
+              <ErrorNote message={receipt.error} />
+              <Button type="submit" disabled={receipt.busy}><PackageCheck className="size-4" /> Confirm received</Button>
+            </form>
+          </Card>
+        )}
+
+        {order.receipt && (
+          <Card>
+            <CardHeader title="Delivery and invoice" description={`Received ${day(order.receipt.received_on)} by ${order.receipt.received_by}${order.receipt.note ? ` · ${order.receipt.note}` : ""}`} />
+            <CardBody className="space-y-3">
+              {order.invoice_id ? (
+                <Link href={`/invoices/${order.invoice_id}`} className="text-sm font-medium text-brand-700 hover:underline">Open the invoice check →</Link>
+              ) : isManager ? (
+                <>
+                  <p className="text-sm text-slate-600">Photograph the supplier&apos;s invoice. The agent reads it and compares it with this order and what was received.</p>
+                  <label className="inline-flex cursor-pointer items-center gap-2 rounded-md bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700">
+                    {upload.busy ? <Spinner /> : <Camera className="size-4" />} {upload.busy ? "Reading the invoice…" : "Upload invoice photo"}
+                    <input type="file" accept="image/png,image/jpeg,image/webp" capture="environment" className="sr-only" disabled={upload.busy}
+                      onChange={(e) => e.target.files?.[0] && uploadInvoice(e.target.files[0])} />
+                  </label>
+                  <p className="text-xs text-slate-500">No invoice handy? <a className="underline" href="/demo/invoice-merkato-INV-2041.png" download>Download the demo invoice</a> for order #1.</p>
+                  <ErrorNote message={upload.error} />
+                </>
+              ) : <p className="text-sm text-slate-500">The manager checks the invoice.</p>}
+            </CardBody>
+          </Card>
+        )}
+
+        {order.policy?.checks && order.policy.checks.length > 0 && (
+          <Card>
+            <CardHeader title="Rule check" description={`Decision: ${label(order.policy.decision ?? "-")} · version ${order.version}`} />
+            <ul className="divide-y divide-slate-100 text-sm">
+              {order.policy.checks.map((c) => (
+                <li key={c.code + c.detail} className="flex items-start gap-2 px-5 py-2">
+                  <span className={c.ok ? "text-green-600" : "text-red-600"}>{c.ok ? "✓" : "✗"}</span>{c.detail}
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
+        <p className="text-xs text-slate-400">Created {dateTime(order.created_at)}{order.sent_at && ` · emailed ${dateTime(order.sent_at)}`}</p>
+      </div>
+    </>
+  );
+}

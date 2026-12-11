@@ -1,5 +1,5 @@
 import { cn } from "@/lib/cn";
-import type { OrderStatus, StockStatus } from "@/lib/types";
+import { label } from "@/lib/format";
 
 const tones = {
   neutral: "bg-slate-100 text-slate-700 ring-slate-200",
@@ -8,25 +8,24 @@ const tones = {
   warn: "bg-amber-50 text-amber-800 ring-amber-200",
   danger: "bg-red-50 text-red-700 ring-red-200",
 };
+export type Tone = keyof typeof tones;
 
-export function Badge({ tone = "neutral", children }: { tone?: keyof typeof tones; children: React.ReactNode }) {
+export function Badge({ tone = "neutral", children }: { tone?: Tone; children: React.ReactNode }) {
   return (
-    <span className={cn("inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset", tones[tone])}>
+    <span className={cn("inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset", tones[tone])}>
       {children}
     </span>
   );
 }
 
-const orderTone: Record<OrderStatus, keyof typeof tones> = {
-  draft: "neutral", awaiting_approval: "warn", approved: "info", sent: "info", confirmed: "info",
-  delivered: "ok", late: "danger", failed: "danger", rejected: "neutral", cancelled: "neutral",
+const statusTone: Record<string, Tone> = {
+  draft: "neutral", awaiting_approval: "warn", approved: "info", sent: "info", partly_received: "warn",
+  received: "ok", closed: "ok", rejected: "neutral", failed: "danger", cancelled: "neutral",
+  disputed: "danger", review: "warn", matched: "ok", credited: "ok", open: "warn", explained: "ok",
+  confirmed: "ok", ok: "ok", warning: "warn", blocked: "danger", running: "info",
 };
 
-export function OrderStatusBadge({ status }: { status: OrderStatus }) {
-  return <Badge tone={orderTone[status]}>{status.replace("_", " ")}</Badge>;
-}
-
-export function StockBadge({ status }: { status: StockStatus }) {
-  const map = { ok: ["ok", "In stock"], low: ["warn", "Low"], out: ["danger", "Out"] } as const;
-  return <Badge tone={map[status][0]}>{map[status][1]}</Badge>;
+export function StatusBadge({ status }: { status: string }) {
+  const text = status === "awaiting_approval" ? "needs approval" : label(status);
+  return <Badge tone={statusTone[status] ?? "neutral"}>{text}</Badge>;
 }

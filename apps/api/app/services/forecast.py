@@ -120,10 +120,10 @@ class PlanLine:
             "order_quantity": float(self.order_quantity),
             "trend": float(self.trend),
             "text": (
-                f"{self.daily} × ({self.lead_days} + {self.review_days}) + {self.safety} "
-                f"− {self.on_hand} − {self.on_order_in_time} = {self.shortfall} "
-                f"→ {self.order_quantity} {self.item.unit} "
-                f"({self.item.pack_size} {self.item.unit} packs)"
+                f"{_n(self.daily, 1)} × ({self.lead_days} + {self.review_days}) + "
+                f"{_n(self.safety)} − {_n(self.on_hand)} − {_n(self.on_order_in_time)} = "
+                f"{_n(self.shortfall, 1)} → order {_n(self.order_quantity)} {self.item.unit} "
+                f"(packs of {_n(self.item.pack_size)})"
             ),
             "days": [
                 {
@@ -136,6 +136,15 @@ class PlanLine:
                 for d in self.days
             ],
         }
+
+
+def _n(value, places: int | None = None) -> str:
+    """Readable number: 4.000 → 4, 20.095 → 20.1 (with places=1)."""
+    d = Decimal(value)
+    if places is not None:
+        d = d.quantize(Decimal(1).scaleb(-places))
+    text = f"{d.normalize():f}"
+    return text
 
 
 def order_quantity(
