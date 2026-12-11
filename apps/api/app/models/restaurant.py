@@ -14,7 +14,17 @@ class Restaurant(IdMixin, TimestampMixin, Base):
     manager_email: Mapped[str] = mapped_column(String(255))
     timezone: Mapped[str] = mapped_column(String(64), default="Africa/Addis_Ababa")
     country_code: Mapped[str] = mapped_column(String(2), default="ET")  # Nager.Date holidays
-    latitude: Mapped[float] = mapped_column(default=9.03)  # Open-Meteo weather
+    latitude: Mapped[float] = mapped_column(default=9.03)  # Open-Meteo weather (Addis Ababa)
     longitude: Mapped[float] = mapped_column(default=38.74)
-    currency: Mapped[str] = mapped_column(String(3), default="USD")
-    weekly_budget: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("1500"))
+    currency: Mapped[str] = mapped_column(String(3), default="ETB")
+
+    # Spending rules (policy engine). Defaults are safe from day one.
+    single_order_limit: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("15000"))
+    daily_spend_limit: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("40000"))
+    max_price_rise_pct: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=Decimal("5"))
+    auto_send_enabled: Mapped[bool] = mapped_column(default=True)
+
+    # Forecast assumptions, shown separately in every calculation.
+    holiday_uplift_pct: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=Decimal("20"))
+    rain_uplift_pct: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=Decimal("-5"))
+    review_period_days: Mapped[int] = mapped_column(default=1)

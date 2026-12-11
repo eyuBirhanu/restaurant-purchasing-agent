@@ -6,7 +6,7 @@ import uuid
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import agent, approvals, cron, dashboard, google, health, inventory, orders
+from app.api.routes import auth, control, cron, health, inventory, orders
 from app.core.config import get_settings
 from app.core.errors import register_error_handlers
 
@@ -14,7 +14,7 @@ settings = get_settings()
 
 app = FastAPI(
     title="Restaurant Purchasing Agent API",
-    version="0.1.0",
+    version="1.0.0",
     docs_url=None if settings.is_production else "/docs",
 )
 
@@ -41,5 +41,5 @@ register_error_handlers(app)
 
 app.include_router(health.router)
 app.include_router(cron.router)
-for module in (dashboard, inventory, orders, approvals, agent, google):
+for module in (auth, inventory, orders, control):
     app.include_router(module.router, prefix="/v1")

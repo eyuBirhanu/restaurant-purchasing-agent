@@ -1,18 +1,31 @@
 from fastapi import APIRouter, Depends
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
-from app.api.routes._stub import not_built_yet
+from app.core.db import get_db
 from app.core.security import require_cron_secret
+from app.models import Restaurant
+from app.services import runs
 
 router = APIRouter(prefix="/cron", tags=["scheduler"], dependencies=[Depends(require_cron_secret)])
 
 
 @router.post("/morning-check")
-def morning_check():
-    """07:00: forecast, draft orders, email the summary. Safe to call twice (run_key)."""
-    not_built_yet()
+def morning_check(db: Session = Depends(get_db)):
+    """07:00: forecast, draft orders, policy check, send or hold, email the summary.
+    Safe to call twice: each restaurant runs once per day (run_key)."""
+    out = []
+    for r in db.scalars(select(Restaurant)):
+        run = runs.morning_run(db, r)
+        out.append({"restaurant": r.name, "run_id": run.id, "result": run.reply_text})
+    return {"runs": out}
 
 
 @router.post("/delivery-followup")
-def delivery_followup():
-    """15:00: read supplier replies, find late deliveries, draft reminders."""
-    not_built_yet()
+def delivery_followup(db: Session = Depends(get_db)):
+    """15:00: find late deliveries and draft reminders for approval. Once per day."""
+    out = []
+    for r in db.scalars(select(Restaurant)):
+        run = runs.followup_run(db, r)
+        out.append({"restaurant": r.name, "run_id": run.id, "result": run.reply_text})
+    return {"runs": out}

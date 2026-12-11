@@ -17,6 +17,6 @@ def test_cron_requires_secret():
 
 def test_errors_have_one_shape():
     response = TestClient(app).get("/v1/orders")
-    assert response.status_code == 501
+    assert response.status_code == 401
     body = response.json()["error"]
-    assert body["code"] == "not_implemented" and body["request_id"]
+    assert body["code"] == "unauthenticated" and body["request_id"]

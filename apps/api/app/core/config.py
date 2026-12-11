@@ -31,6 +31,7 @@ class Settings(BaseSettings):
 
     demo_manager_email: str = "manager@example.com"
     demo_supplier_email: str = "supplier@example.com"
+    demo_password: str = Field(default="", repr=False)  # demo logins; empty disables them
 
     agent_max_steps: int = 6
     agent_daily_token_budget: int = 200_000

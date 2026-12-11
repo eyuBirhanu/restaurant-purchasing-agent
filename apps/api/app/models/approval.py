@@ -17,8 +17,9 @@ class ApprovalGrant(IdMixin, TimestampMixin, Base):
 
     restaurant_id: Mapped[str] = mapped_column(ForeignKey("restaurants.id"), index=True)
     mode: Mapped[str] = mapped_column(String(10))
-    action: Mapped[str] = mapped_column(String(40))  # send_purchase_order | send_reminder
+    action: Mapped[str] = mapped_column(String(40), default="send_purchase_order")
     order_id: Mapped[str | None] = mapped_column(ForeignKey("purchase_orders.id"))  # once
+    order_version: Mapped[int | None] = mapped_column()  # editing the order cancels it
     task_key: Mapped[str | None] = mapped_column(String(80))  # task, e.g. morning:2026-12-12
     supplier_id: Mapped[str | None] = mapped_column(ForeignKey("suppliers.id"))  # always
     max_amount: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))  # always

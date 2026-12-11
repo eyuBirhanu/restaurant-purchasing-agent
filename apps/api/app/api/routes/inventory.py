@@ -1,53 +1,280 @@
-from fastapi import APIRouter
+from datetime import timedelta
+from decimal import Decimal
 
-from app.api.routes._stub import not_built_yet
+from fastapi import APIRouter, Depends, File, UploadFile
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
-router = APIRouter(tags=["inventory"])
+from app.api import serialize as S
+from app.core.auth import Current, current, manager
+from app.core.db import get_db
+from app.core.errors import AppError
+from app.models import (
+    Item,
+    ItemSupplier,
+    MenuItem,
+    SalesImport,
+    StockCount,
+    StockMovement,
+    Supplier,
+)
+from app.services import counts, forecast, ledger, sales_import
+from app.services.common import local_today, log, qty
+from app.services.external import live_signals
+
+router = APIRouter(tags=["stock and sales"])
+
+
+def _item(db: Session, ctx: Current, item_id: str) -> Item:
+    item = db.get(Item, item_id)
+    if not item or item.restaurant_id != ctx.restaurant.id:
+        raise AppError(404, "not_found", "Item not found.")
+    return item
 
 
 @router.get("/items")
-def get_items():
-    """Items with stock status."""
-    not_built_yet()
+def items(ctx: Current = Depends(current), db: Session = Depends(get_db)):
+    rows = db.scalars(
+        select(Item).where(Item.restaurant_id == ctx.restaurant.id).order_by(Item.name)
+    )
+    out = []
+    for i in rows:
+        supplier = db.get(Supplier, i.preferred_supplier_id) if i.preferred_supplier_id else None
+        out.append(
+            {
+                "id": i.id,
+                "name": i.name,
+                "unit": i.unit,
+                "category": i.category,
+                "on_hand": S.f(i.on_hand),
+                "safety_stock": S.f(i.safety_stock),
+                "pack_size": S.f(i.pack_size),
+                "unit_cost": S.f(counts.unit_cost(db, i)),
+                "supplier": supplier.name if supplier else None,
+                "low": Decimal(i.on_hand) <= Decimal(i.safety_stock),
+            }
+        )
+    return {"items": out}
 
 
-@router.post("/items")
-def post_items():
-    """Create an item."""
-    not_built_yet()
+@router.get("/items/{item_id}/movements")
+def movements(item_id: str, ctx: Current = Depends(current), db: Session = Depends(get_db)):
+    item = _item(db, ctx, item_id)
+    rows = db.scalars(
+        select(StockMovement)
+        .where(StockMovement.item_id == item.id)
+        .order_by(StockMovement.created_at.desc())
+        .limit(50)
+    )
+    return {
+        "item": item.name,
+        "unit": item.unit,
+        "on_hand": S.f(item.on_hand),
+        "ledger_balance": S.f(ledger.ledger_balance(db, item.id)),
+        "movements": [
+            {
+                "kind": m.kind,
+                "quantity": S.f(m.quantity),
+                "date": m.occurred_on,
+                "note": m.note,
+                "source": m.source_type,
+            }
+            for m in rows
+        ],
+    }
 
 
-@router.patch("/items/{item_id}")
-def patch_items_item_id(item_id: str):
-    """Update an item."""
-    not_built_yet()
+class WasteBody(BaseModel):
+    item_id: str
+    quantity: Decimal = Field(gt=0, le=100000)
+    reason: str = "waste"
+    note: str | None = None
+
+
+@router.post("/movements")
+def record_waste(body: WasteBody, ctx: Current = Depends(current), db: Session = Depends(get_db)):
+    item = _item(db, ctx, body.item_id)
+    if body.reason not in ("waste", "staff_meal"):
+        raise AppError(422, "bad_reason", "Reason must be waste or staff_meal.")
+    today = local_today(ctx.restaurant)
+    from app.services.google import now
+
+    ledger.record(
+        db,
+        item,
+        "waste",
+        -qty(body.quantity),
+        today,
+        "web",
+        f"web:{now().timestamp()}:{ctx.user.id}",
+        note=f"{body.reason}: {body.note or ''}",
+    )
+    log(
+        db,
+        ctx.restaurant.id,
+        ctx.user.role,
+        "stock_change",
+        f"{ctx.user.name} recorded {qty(body.quantity):f} {item.unit} {item.name} "
+        f"removed ({body.reason.replace('_', ' ')}).",
+    )
+    db.commit()
+    return {"on_hand": S.f(item.on_hand)}
+
+
+class CountBody(BaseModel):
+    item_id: str
+    counted: Decimal = Field(ge=0, le=1000000)
+
+
+@router.post("/counts")
+def add_count(body: CountBody, ctx: Current = Depends(current), db: Session = Depends(get_db)):
+    count = counts.record_count(
+        db, ctx.restaurant, _item(db, ctx, body.item_id), body.counted, ctx.user.email
+    )
+    db.commit()
+    return S.count(db, count)
+
+
+@router.get("/counts")
+def list_counts(ctx: Current = Depends(current), db: Session = Depends(get_db)):
+    rows = db.scalars(
+        select(StockCount)
+        .join(Item)
+        .where(Item.restaurant_id == ctx.restaurant.id)
+        .order_by(StockCount.created_at.desc())
+        .limit(50)
+    )
+    return {"counts": [S.count(db, c) for c in rows]}
+
+
+class ResolveBody(BaseModel):
+    reason: str
+    note: str | None = None
+
+
+@router.post("/counts/{count_id}/resolve")
+def resolve_count(
+    count_id: str, body: ResolveBody, ctx: Current = Depends(manager), db: Session = Depends(get_db)
+):
+    count = db.get(StockCount, count_id)
+    if not count or _item(db, ctx, count.item_id) is None:
+        raise AppError(404, "not_found", "Count not found.")
+    counts.resolve(db, ctx.restaurant, count, body.reason, body.note, ctx.user.email)
+    db.commit()
+    return S.count(db, count)
+
+
+@router.post("/sales/import")
+async def import_sales(
+    file: UploadFile = File(...), ctx: Current = Depends(manager), db: Session = Depends(get_db)
+):
+    content = await file.read()
+    if len(content) > 5 * 1024 * 1024:
+        raise AppError(413, "too_large", "The file is larger than 5 MB.")
+    record = sales_import.import_csv(db, ctx.restaurant, file.filename or "sales.csv", content)
+    return _import_out(record)
+
+
+def _import_out(r: SalesImport) -> dict:
+    return {
+        "id": r.id,
+        "filename": r.filename,
+        "rows_total": r.rows_total,
+        "rows_new": r.rows_new,
+        "rows_duplicate": r.rows_duplicate,
+        "rows_rejected": r.rows_rejected,
+        "errors": (r.errors or "").splitlines(),
+        "created_at": r.created_at,
+    }
+
+
+@router.get("/sales/imports")
+def imports(ctx: Current = Depends(current), db: Session = Depends(get_db)):
+    rows = db.scalars(
+        select(SalesImport)
+        .where(SalesImport.restaurant_id == ctx.restaurant.id)
+        .order_by(SalesImport.created_at.desc())
+        .limit(20)
+    )
+    return {"imports": [_import_out(r) for r in rows]}
+
+
+@router.get("/menu")
+def menu(ctx: Current = Depends(current), db: Session = Depends(get_db)):
+    rows = db.scalars(
+        select(MenuItem).where(MenuItem.restaurant_id == ctx.restaurant.id).order_by(MenuItem.name)
+    )
+    return {
+        "menu": [
+            {
+                "name": m.name,
+                "code": m.pos_code,
+                "price": S.f(m.price),
+                "recipe": [
+                    {
+                        "item": db.get(Item, r.item_id).name,
+                        "unit": db.get(Item, r.item_id).unit,
+                        "quantity": S.f(r.quantity),
+                    }
+                    for r in m.recipe
+                ],
+            }
+            for m in rows
+        ]
+    }
 
 
 @router.get("/suppliers")
-def get_suppliers():
-    """Suppliers."""
-    not_built_yet()
+def suppliers(ctx: Current = Depends(current), db: Session = Depends(get_db)):
+    rows = db.scalars(
+        select(Supplier).where(Supplier.restaurant_id == ctx.restaurant.id).order_by(Supplier.name)
+    )
+    out = []
+    for s in rows:
+        prices = db.scalars(select(ItemSupplier).where(ItemSupplier.supplier_id == s.id))
+        out.append(
+            {
+                "id": s.id,
+                "name": s.name,
+                "email": s.email,
+                "lead_time_days": s.lead_time_days,
+                "approved": s.approved,
+                "prices": [
+                    {
+                        "item": db.get(Item, p.item_id).name,
+                        "unit": db.get(Item, p.item_id).unit,
+                        "quoted": S.f(p.unit_price),
+                        "agreed": S.f(p.agreed_price),
+                    }
+                    for p in prices
+                ],
+            }
+        )
+    return {"suppliers": out}
 
 
-@router.post("/suppliers")
-def post_suppliers():
-    """Create a supplier."""
-    not_built_yet()
-
-
-@router.patch("/suppliers/{supplier_id}")
-def patch_suppliers_supplier_id(supplier_id: str):
-    """Update a supplier."""
-    not_built_yet()
-
-
-@router.post("/stock-movements")
-def post_stock_movements():
-    """Record usage, delivery or correction."""
-    not_built_yet()
-
-
-@router.post("/stock-movements/{movement_id}/undo")
-def post_stock_movements_movement_id_undo(movement_id: str):
-    """Undo a stock movement."""
-    not_built_yet()
+@router.get("/plan")
+def plan(ctx: Current = Depends(current), db: Session = Depends(get_db)):
+    """The live purchasing plan (calculates only; creates nothing)."""
+    today = local_today(ctx.restaurant)
+    signals = live_signals(ctx.restaurant, today, today + timedelta(days=7))
+    lines = forecast.build_plan(db, ctx.restaurant, today, signals)
+    return {
+        "date": today,
+        "notes": signals.notes,
+        "lines": [
+            {
+                "item_id": p.item.id,
+                "item": p.item.name,
+                "unit": p.item.unit,
+                "supplier": p.supplier.name if p.supplier else None,
+                "on_hand": S.f(p.on_hand),
+                "order_quantity": S.f(p.order_quantity),
+                "unit_price": S.f(p.unit_price),
+                "agreed_price": S.f(p.agreed_price),
+                "calculation": p.calculation(),
+            }
+            for p in lines
+        ],
+    }
