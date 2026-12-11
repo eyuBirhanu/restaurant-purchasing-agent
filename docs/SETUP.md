@@ -41,7 +41,7 @@ Without `DATABASE_URL` the backend uses a local SQLite file, which is enough to 
 # apps/api
 .venv\Scripts\ruff check . ; .venv\Scripts\ruff format --check . ; .venv\Scripts\pytest -q
 # apps/web
-npm run lint ; npx tsc --noEmit ; npm run build
+npm run lint ; npx next typegen ; npx tsc --noEmit ; npm run build
 ```
 
 ## 2. Create the keys (you do this yourself)
