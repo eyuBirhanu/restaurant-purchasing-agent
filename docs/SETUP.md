@@ -119,7 +119,7 @@ In the repository, go to **Settings → Secrets and variables → Actions** and 
 
 **Notes on scheduling**
 - **Why every 5 minutes and not every minute:** 5 minutes is GitHub's shortest allowed schedule. Render sleeps after 15 minutes without traffic, so 5-minute pings keep it awake even when GitHub runs late.
-- **Hours budget:** one service running all month uses about 744 of the 750 free hours. Disable `keep-alive.yml` after the review.
+- **Hours budget:** Render's 750 free hours a month are shared by every free service in the workspace, and running out suspends all of them until next month. One service kept awake all month uses about 744. So `keep-alive.yml` stays off until submission day: turn it on then (**Actions → Keep-alive → Enable workflow**), and off again after the review.
 - **Retries:** scheduled runs retry for up to about 2.5 minutes while the server wakes, and are safe to run twice.
 - **Test a run by hand:** in **Actions**, pick a workflow and choose **Run workflow**.
 
