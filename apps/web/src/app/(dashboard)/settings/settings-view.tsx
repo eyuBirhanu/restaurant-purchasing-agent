@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { ErrorNote, LoadingRows } from "@/components/ui/feedback";
 
 type Policies = { single_order_limit: number; daily_spend_limit: number; max_price_rise_pct: number; auto_send_enabled: boolean;
-  holiday_uplift_pct: number; rain_uplift_pct: number; suppliers: { id: string; name: string; approved: boolean }[] };
+  holiday_uplift_pct: number; rain_uplift_pct: number; target_food_cost_pct: number; suppliers: { id: string; name: string; approved: boolean }[] };
 type Grant = { id: string; mode: string; active: boolean; granted_by: string; created_at: string; expires_at: string | null;
   used_at: string | null; max_amount: number | null; supplier: string | null; order_number: number | null };
 type Google = { connected: boolean; email: string | null; connected_at: string | null; last_error: string | null };
@@ -84,6 +84,8 @@ export function SettingsView() {
                   <input type="number" min={0} step="0.5" {...num("max_price_rise_pct")} className="h-9 w-32 rounded-md border border-slate-300 px-2 text-right" /></label>
                 <label className="flex items-center justify-between gap-3">Send orders within the rules automatically
                   <input type="checkbox" checked={form.auto_send_enabled} onChange={(e) => { setSaved(false); setForm({ ...form, auto_send_enabled: e.target.checked }); }} className="size-4" /></label>
+                <label className="flex items-center justify-between gap-3">Warn me when a dish&apos;s food cost passes (% of price)
+                  <input type="number" min={1} max={100} {...num("target_food_cost_pct")} className="h-9 w-32 rounded-md border border-slate-300 px-2 text-right" /></label>
                 <p className="pt-2 text-xs font-medium text-slate-500">Forecast assumptions</p>
                 <label className="flex items-center justify-between gap-3">Extra demand on public holidays (%)
                   <input type="number" {...num("holiday_uplift_pct")} className="h-9 w-32 rounded-md border border-slate-300 px-2 text-right" /></label>

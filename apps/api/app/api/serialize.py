@@ -36,6 +36,8 @@ def order(db: Session, o: PurchaseOrder, full: bool = False) -> dict:
         "run_key": o.run_key,
         "created_at": o.created_at,
         "line_count": len(o.lines),
+        "is_emergency": o.is_emergency,
+        "supplier_updates": o.supplier_updates or [],
     }
     if full:
         data["lines"] = [
@@ -48,6 +50,8 @@ def order(db: Session, o: PurchaseOrder, full: bool = False) -> dict:
                 "unit_price": f(line.unit_price),
                 "received_quantity": f(line.received_quantity),
                 "calculation": line.calculation,
+                "confirmed_quantity": f(line.confirmed_quantity),
+                "backorder_date": line.backorder_date,
             }
             for line in o.lines
         ]

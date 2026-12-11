@@ -11,7 +11,7 @@ from app.core.auth import Current, current, manager
 from app.core.db import get_db
 from app.core.errors import AppError
 from app.models import CreditRequest, Invoice, PurchaseOrder, Supplier
-from app.services import invoices, mailer, orders, policy
+from app.services import invoices, mailer, orders, policy, stockout
 from app.services.common import log, money
 
 router = APIRouter(tags=["orders and invoices"])
@@ -128,6 +128,23 @@ def edit_line(
     )
     db.commit()
     return S.order(db, order, full=True)
+
+
+class SupplierUpdate(BaseModel):
+    message: str = Field(min_length=5, max_length=2000)
+
+
+@router.post("/orders/{order_id}/supplier-update")
+def supplier_update(
+    order_id: str,
+    body: SupplierUpdate,
+    ctx: Current = Depends(manager),
+    db: Session = Depends(get_db),
+):
+    """A supplier reply (simulated in the demo; a real inbox needs a restricted Gmail scope)."""
+    order = _order(db, ctx, order_id)
+    result = stockout.handle_update(db, ctx.restaurant, order, body.message, ctx.user.email)
+    return {"update": result, "order": S.order(db, order, full=True)}
 
 
 class ReceiptBody(BaseModel):

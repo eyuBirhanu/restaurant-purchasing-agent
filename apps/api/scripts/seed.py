@@ -50,7 +50,7 @@ MENU = [
     (
         "Beef tibs",
         "TIBS",
-        "550",
+        "780",
         [40, 38, 42, 45, 55, 70, 65],
         [("Beef", "0.250"), ("Onions", "0.080"), ("Cooking oil", "0.030"), ("Injera", "2")],
     ),
@@ -77,7 +77,7 @@ MENU = [
     (
         "Macchiato",
         "MACCH",
-        "60",
+        "120",
         [150, 145, 150, 155, 160, 140, 120],
         [("Milk", "0.150"), ("Coffee beans", "0.020")],
     ),
@@ -211,6 +211,17 @@ def load(db: Session) -> Restaurant:
             )
         )
         items[name], targets[name] = item, D(on_hand)
+
+    # Backup suppliers (used for emergency orders): pricier, but they can deliver quickly.
+    for name, sup, price in (("Chicken", "butcher", "690"), ("Tomatoes", "merkato", "95")):
+        db.add(
+            ItemSupplier(
+                item_id=items[name].id,
+                supplier_id=suppliers[sup].id,
+                unit_price=D(price),
+                agreed_price=D(price),
+            )
+        )
 
     menu = {}
     for name, code, price, _, recipe in MENU:

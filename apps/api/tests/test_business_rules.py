@@ -275,3 +275,67 @@ def test_credit_request_is_sent_once(db, client, monkeypatch, fake_mail):
     assert [e.kind for e in fake_mail] == ["credit_request"]
     dash = client.get("/v1/dashboard", headers=h).json()
     assert dash["money"]["disputed_open"] == 4150.0 and dash["money"]["recovered"] == 0.0
+
+
+def test_supplier_short_delivery_triggers_held_emergency_order(db, monkeypatch, fake_mail):
+    from datetime import date as _date
+
+    from app.services import stockout
+
+    _morning(db)
+    r = restaurant(db)
+    held = db.scalar(select(PurchaseOrder).where(PurchaseOrder.status == "awaiting_approval"))
+    policy.grant(db, r, held, "once", "owner")
+    orders.try_send(db, r, held, "manager")
+    assert held.status == "sent"
+    today = local_today(r)
+    rest = today + timedelta(days=5)
+    monkeypatch.setattr(
+        stockout,
+        "parser",
+        lambda m, o, names, t: (
+            stockout.ParsedUpdate(
+                item_name="chicken",
+                quantity_on_time=5,
+                rest_date=rest.isoformat(),
+                summary="Only 5 kg tomorrow",
+            ),
+            {"model": "fake", "tokens": 1},
+        ),
+    )
+    result = stockout.handle_update(
+        db, r, held, "Only 5 kg chicken tomorrow", "owner", signals=Signals()
+    )
+    assert result["runs_out"] is not None and result["shortage"] > 0
+    assert result["dishes"] and result["dishes"][0]["sales_at_risk"] > 0
+    emergency = db.get(PurchaseOrder, result["emergency_order"]["id"])
+    assert emergency.is_emergency and emergency.status == "awaiting_approval"
+    assert "Emergency orders always need your approval." in emergency.policy_result["reasons"]
+    # the chicken still due late is no longer counted as arriving in time
+    chicken = item(db, "Chicken")
+    in_time, late = forecast.on_order(db, chicken.id, today, lead_days=1)
+    assert in_time == D(5) and late >= D(10)
+    assert isinstance(_date.fromisoformat(result["runs_out"]), _date)
+
+
+def test_accepted_price_rise_updates_dish_costs_but_disputes_do_not(db, monkeypatch):
+    from app.services import margins
+
+    r = restaurant(db)
+    oil = item(db, "Cooking oil")
+    before = {d["dish"]: d["cost"] for d in margins.dish_costs(db, r)}
+    _morning(db)
+    held = db.scalar(select(PurchaseOrder).where(PurchaseOrder.status == "awaiting_approval"))
+    policy.grant(db, r, held, "once", "owner")
+    orders.try_send(db, r, held, "manager")  # accepts oil at ETB 246
+    after = {d["dish"]: d["cost"] for d in margins.dish_costs(db, r)}
+    assert round(after["Shiro"] - before["Shiro"], 2) == 0.78  # 0.03 L × (246 − 220)
+    _check(db, monkeypatch, _merkato_invoice())  # invoice bills oil at 280: disputed, not cost
+    from app.models import ItemSupplier
+
+    p = db.scalar(
+        select(ItemSupplier).where(
+            ItemSupplier.item_id == oil.id, ItemSupplier.supplier_id == held.supplier_id
+        )
+    )
+    assert p.agreed_price == D("246.00")

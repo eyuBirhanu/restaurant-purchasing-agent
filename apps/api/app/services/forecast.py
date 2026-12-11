@@ -164,29 +164,30 @@ def order_quantity(
 def on_order(db: Session, item_id: str, today: date, lead_days: int) -> tuple[Decimal, Decimal]:
     """Open order quantities: (arriving in time, arriving too late to count)."""
     rows = db.execute(
-        select(
-            OrderLine.quantity,
-            OrderLine.received_quantity,
-            PurchaseOrder.expected_delivery,
-            PurchaseOrder.status,
-        )
+        select(OrderLine, PurchaseOrder.expected_delivery, PurchaseOrder.status)
         .join(PurchaseOrder, OrderLine.order_id == PurchaseOrder.id)
         .where(OrderLine.item_id == item_id, PurchaseOrder.status.in_(OPEN_STATUSES))
     ).all()
     in_time, late = Decimal(0), Decimal(0)
-    for quantity, received, expected, status in rows:
-        remaining = Decimal(quantity) - Decimal(received or 0)
+    horizon = today + timedelta(days=lead_days)
+    for line, expected, status in rows:
+        remaining = Decimal(line.quantity) - Decimal(line.received_quantity or 0)
         if remaining <= 0:
             continue
         # The missing part of a short delivery isn't relied on until the supplier confirms it.
-        if (
-            status != "partly_received"
-            and expected is not None
-            and today <= expected <= today + timedelta(days=lead_days)
-        ):
-            in_time += remaining
-        else:
+        if status == "partly_received" or expected is None or not today <= expected <= horizon:
             late += remaining
+            continue
+        if line.confirmed_quantity is not None:  # the supplier said only part comes on time
+            now = min(Decimal(line.confirmed_quantity), remaining)
+            in_time += now
+            rest = remaining - now
+            if line.backorder_date and line.backorder_date <= horizon:
+                in_time += rest
+            else:
+                late += rest
+        else:
+            in_time += remaining
     return qty(in_time), qty(late)
 
 

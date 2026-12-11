@@ -15,8 +15,10 @@ export type Order = {
   order_date: string; expected_delivery: string | null; sent_at: string | null; reason: string | null;
   policy: { allowed?: boolean; checks?: Check[]; reasons?: string[]; decision?: string };
   version: number; last_error: string | null; run_key: string | null; created_at: string; line_count: number;
+  is_emergency: boolean; supplier_updates: SupplierUpdate[];
   lines?: { id: string; item_id: string; item: string; unit: string; quantity: number; unit_price: number;
-    received_quantity: number | null; calculation: Calculation }[];
+    received_quantity: number | null; calculation: Calculation; confirmed_quantity: number | null;
+    backorder_date: string | null }[];
   receipt?: { received_by: string; received_on: string; note: string | null } | null;
   invoice_id?: string | null;
 };
@@ -41,3 +43,11 @@ export type Run = { id: string; trigger: string; status: string; input: string |
 
 export type Activity = { id: string; actor: string; action: string; summary: string; status: string;
   run_id: string | null; created_at: string };
+
+export type SupplierUpdate = {
+  message: string; summary: string; item: string; unit: string; ordered: number; on_time: number;
+  rest_date: string | null; runs_out: string | null; shortage: number;
+  dishes: { dish: string; portions: number; sales_at_risk: number }[];
+  emergency_order: { id: string; number: number; supplier: string; total: number } | null;
+  ai: { model: string; tokens: number }; by: string;
+};

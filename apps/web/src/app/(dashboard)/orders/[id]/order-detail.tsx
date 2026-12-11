@@ -17,6 +17,8 @@ import { ErrorNote, LoadingRows, Spinner } from "@/components/ui/feedback";
 import { Table, Td, Th, THead } from "@/components/ui/table";
 import { CalculationView } from "@/components/calculation";
 import { DecisionPanel, type DecisionBody } from "@/components/decision-panel";
+import { SupplierUpdateCard, SupplierUpdateImpact } from "@/components/supplier-update";
+import { Badge } from "@/components/ui/badge";
 
 export function OrderDetail() {
   const { id } = useParams<{ id: string }>();
@@ -69,7 +71,7 @@ export function OrderDetail() {
       <PageHeader
         title={`Order #${order.number} · ${order.supplier.name}`}
         description={`${etb(order.total)} · ordered ${day(order.order_date)} · delivery ${day(order.expected_delivery)}`}
-        actions={<StatusBadge status={order.status} />}
+        actions={<>{order.is_emergency && <Badge tone="danger">emergency</Badge>}<StatusBadge status={order.status} /></>}
       />
       <div className="space-y-4">
         {order.reason && <p className="text-sm text-slate-600"><span className="font-medium text-slate-800">Why: </span>{order.reason}</p>}
@@ -109,7 +111,7 @@ export function OrderDetail() {
                     </Td>
                     <Td className="text-right tabular-nums">{etb(l.unit_price, 2)}</Td>
                     <Td className="text-right tabular-nums">{etb(l.quantity * l.unit_price)}</Td>
-                    <Td className="text-right tabular-nums">{l.received_quantity === null ? "-" : (
+                    <Td className="text-right tabular-nums">{l.received_quantity === null ? (l.confirmed_quantity !== null ? <span className="text-xs text-amber-700">{qty(l.confirmed_quantity, l.unit)} on time{l.backorder_date ? `, rest ${day(l.backorder_date)}` : ""}</span> : "-") : (
                       <span className={l.received_quantity < l.quantity ? "font-medium text-red-700" : ""}>{qty(l.received_quantity, l.unit)}</span>)}</Td>
                   </tr>
                   {open === l.id && <tr><td colSpan={6} className="border-b border-slate-100 bg-slate-50/50 px-6 py-4"><CalculationView calc={l.calculation} unit={l.unit} /></td></tr>}
@@ -120,6 +122,16 @@ export function OrderDetail() {
           {edit.error && <div className="p-3"><ErrorNote message={edit.error} /></div>}
           {editable && <p className="px-5 py-2 text-xs text-slate-500">Editing a quantity cancels any earlier approval; the order is checked again.</p>}
         </Card>
+
+        {order.supplier_updates.length > 0 && (
+          <Card>
+            <CardHeader title="Supplier updates" description="What changed and what it means for stock" />
+            <CardBody className="space-y-3">
+              {order.supplier_updates.map((u, i) => <SupplierUpdateImpact key={i} u={u} />)}
+            </CardBody>
+          </Card>
+        )}
+        {isManager && order.status === "sent" && <SupplierUpdateCard order={order} onDone={setData} />}
 
         {["sent", "partly_received"].includes(order.status) && !order.receipt && (
           <Card>

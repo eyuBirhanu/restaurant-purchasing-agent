@@ -19,7 +19,7 @@ from app.models import (
     StockMovement,
     Supplier,
 )
-from app.services import counts, forecast, ledger, sales_import
+from app.services import counts, forecast, ledger, margins, sales_import
 from app.services.common import local_today, log, qty
 from app.services.external import live_signals
 
@@ -278,3 +278,14 @@ def plan(ctx: Current = Depends(current), db: Session = Depends(get_db)):
             for p in lines
         ],
     }
+
+
+@router.get("/margins")
+def dish_margins(ctx: Current = Depends(current), db: Session = Depends(get_db)):
+    """Food cost per dish at agreed prices, and what today's quoted prices would do."""
+    agreed = margins.dish_costs(db, ctx.restaurant)
+    quoted = {d["dish"]: d for d in margins.dish_costs(db, ctx.restaurant, field="unit_price")}
+    for d in agreed:
+        q = quoted[d["dish"]]
+        d["quoted_cost"], d["quoted_food_cost_pct"] = q["cost"], q["food_cost_pct"]
+    return {"target_food_cost_pct": S.f(ctx.restaurant.target_food_cost_pct), "dishes": agreed}

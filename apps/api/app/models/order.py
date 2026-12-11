@@ -42,6 +42,8 @@ class PurchaseOrder(IdMixin, TimestampMixin, Base):
     calendar_event_id: Mapped[str | None] = mapped_column(String(128))
     reminder_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_error: Mapped[str | None] = mapped_column(Text)
+    is_emergency: Mapped[bool] = mapped_column(default=False)  # always needs approval
+    supplier_updates: Mapped[list] = mapped_column(JSON, default=list)  # replies and their impact
 
     lines: Mapped[list[OrderLine]] = relationship(
         back_populates="order", cascade="all, delete-orphan"
@@ -56,6 +58,9 @@ class OrderLine(IdMixin, Base):
     quantity: Mapped[Decimal] = mapped_column(Numeric(12, 3))
     unit_price: Mapped[Decimal] = mapped_column(Numeric(12, 2))  # price agreed on this order
     received_quantity: Mapped[Decimal | None] = mapped_column(Numeric(12, 3))
+    # Set when the supplier says less will come on the delivery date; the rest comes later.
+    confirmed_quantity: Mapped[Decimal | None] = mapped_column(Numeric(12, 3))
+    backorder_date: Mapped[date | None] = mapped_column(Date)
     calculation: Mapped[dict] = mapped_column(JSON, default=dict)  # every part of the formula
 
     order: Mapped[PurchaseOrder] = relationship(back_populates="lines")

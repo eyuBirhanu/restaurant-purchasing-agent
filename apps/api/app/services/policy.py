@@ -50,6 +50,8 @@ def evaluate(
         if restaurant.auto_send_enabled
         else "Automatic sending is turned off in Settings.",
     )
+    if order.is_emergency:
+        check("emergency", False, "Emergency orders always need your approval.")
     check(
         "approved_supplier",
         bool(supplier and supplier.approved),

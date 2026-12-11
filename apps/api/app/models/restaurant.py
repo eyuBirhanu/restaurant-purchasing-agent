@@ -28,3 +28,5 @@ class Restaurant(IdMixin, TimestampMixin, Base):
     holiday_uplift_pct: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=Decimal("20"))
     rain_uplift_pct: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=Decimal("-5"))
     review_period_days: Mapped[int] = mapped_column(default=1)
+    # Dish margin watch: alert when ingredients cost more than this share of the menu price.
+    target_food_cost_pct: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=Decimal("35"))

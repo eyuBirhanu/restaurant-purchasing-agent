@@ -77,6 +77,7 @@ class Policies(BaseModel):
     auto_send_enabled: bool
     holiday_uplift_pct: Decimal = Field(ge=-50, le=200)
     rain_uplift_pct: Decimal = Field(ge=-50, le=200)
+    target_food_cost_pct: Decimal = Field(default=Decimal(35), gt=0, le=100)
 
 
 def _policies(r) -> dict:

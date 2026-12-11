@@ -151,6 +151,9 @@ def try_send(
     order.status, order.sent_at, order.last_error = "sent", google.now(), None
     if decision.grant and decision.grant.mode == "once":
         decision.grant.used_at = google.now()  # an approval is used exactly once
+    from app.services import margins
+
+    margins.accept_prices(db, restaurant, order)
     order.gmail_message_id = email.provider_id
     log(
         db,
