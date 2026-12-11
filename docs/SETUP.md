@@ -63,7 +63,7 @@ Put each value in `apps/api/.env`. Never commit it.
    ```powershell
    python -c "import secrets; print(secrets.token_urlsafe(32))"
    ```
-5. **Demo emails:** set `DEMO_MANAGER_EMAIL` to your own address, and `DEMO_SUPPLIER_EMAIL` to the same address. Suppliers then become `you+produce@…`, `you+dairy@…` and so on, all landing in your inbox.
+5. **Demo emails and logins:** set `DEMO_MANAGER_EMAIL` (the owner, who can also sign in with Google) and `DEMO_SUPPLIER_EMAIL` to addresses you control. Suppliers become `you+orders@…`, `you+produce@…` and so on. Set `DEMO_PASSWORD` for the demo logins `manager@demo-bistro.test` (manager) and `kitchen@demo-bistro.test` (staff). These are used only by the seed script.
 
 ## 3. Put the code on GitHub
 
@@ -80,7 +80,7 @@ git push -u origin main
 2. Choose **New → Blueprint** and select the repository. Render reads `render.yaml`.
 3. Fill in the secret values it asks for: the same values as your `.env`, using the Neon `DATABASE_URL`.
 4. Wait for the deploy, then open `https://<service>.onrender.com/health`. You should see `{"status":"ok","database":"ok"}`.
-5. Load the demo data once, from **Shell** in the Render dashboard: `python -m scripts.seed`.
+5. Load the demo data from your machine against the production database: `python -m scripts.seed` (add `--reset` to wipe and reload the demo before recording or reviewing).
 
 ## 5. Web app on Vercel
 

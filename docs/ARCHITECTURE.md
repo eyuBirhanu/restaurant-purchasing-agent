@@ -40,52 +40,62 @@ apps/api/
 │   ├── core/
 │   │   ├── config.py           all settings from environment variables (pydantic-settings)
 │   │   ├── db.py               database engine and session
+│   │   ├── auth.py             sign-in tokens, demo passwords (scrypt), manager/staff roles
 │   │   ├── security.py         cron secret check, signed one-time approval links
 │   │   └── errors.py           one error format for the whole API
 │   ├── models/                 database tables (SQLAlchemy)
-│   ├── schemas/                request and response shapes (Pydantic)
-│   ├── api/routes/             HTTP routes, thin: validate → call a service → return
-│   ├── services/               use cases: morning check, follow-up, approve, send order
-│   ├── domain/                 pure business rules, no I/O: order quantity, forecast factors
-│   ├── agent/                  the agent loop, tool definitions, prompts
-│   └── integrations/           Gemini, Gmail, Calendar, Open-Meteo, Nager.Date clients
+│   ├── api/
+│   │   ├── routes/             HTTP routes, thin: check access → call a service → return
+│   │   └── serialize.py        rows → JSON
+│   └── services/               the business logic
+│       ├── ledger.py           stock movements; on_hand is always the sum of the ledger
+│       ├── sales_import.py     POS CSV → sales → ingredients used (recipes)
+│       ├── counts.py           expected vs counted, gap priced in ETB
+│       ├── forecast.py         weekday average × trend × holiday/rain; the order formula
+│       ├── external.py         Nager.Date holidays, Open-Meteo weather (cached, optional)
+│       ├── policy.py           policy engine + approval gate (5 permission modes)
+│       ├── orders.py           drafts, gate → Gmail → Calendar, receipts, edits
+│       ├── runs.py             07:00 planning run and 15:00 late-delivery run (once per day)
+│       ├── invoices.py         Gemini reads the photo → validation → three-way match → credit
+│       ├── agent.py            chat agent: Gemini picks tools, code runs them, every step traced
+│       ├── gemini.py           model calls with backup model and token counting
+│       ├── mailer.py           every email stored first; idempotency key = never sent twice
+│       └── google.py           OAuth, Gmail send, Calendar events over HTTPS
 ├── migrations/                 Alembic database migrations
-├── scripts/seed.py             fictional demo restaurant
-└── tests/                      unit tests (domain) and API tests
+├── scripts/seed.py             fictional demo restaurant (ETB)
+└── tests/                      business-rule tests and agent tests (fake Gemini, fake mail)
 ```
 
 **Rules that keep it clean**
-- Routes never talk to outside services directly; they call `services/`.
-- `domain/` has no database or network code, so it's fully unit-tested.
-- Every integration has timeouts and retries, and is replaceable by a fake in tests.
-- The approval gate lives in `services/`, so neither a route nor the agent can skip it.
-- Each agent run and tool call is written to `agent_runs` / `activity_log`.
+- Numbers come from code: forecasts, quantities, gaps and invoice differences are never made up by the AI.
+- The AI's tools can read data and record stock notes. **No tool sends, approves or pays.**
+- `policy.gate()` runs before every order is emailed, whoever triggered it.
+- Every outside call has a timeout and a clear error; Gmail and Gemini are replaced by fakes in tests.
+- Runs, sales, invoices and emails each have a unique key, so retries never act twice.
 
 ## Web app: `apps/web`
 
 ```
 apps/web/src/
 ├── app/
-│   ├── (dashboard)/            pages with the sidebar layout
-│   │   ├── page.tsx            Today
-│   │   ├── chat/               Chat with the agent
-│   │   ├── orders/             Orders list and order detail ([id])
-│   │   ├── inventory/          Stock levels and items
-│   │   ├── suppliers/          Suppliers
-│   │   ├── activity/           Agent runs and actions
-│   │   └── settings/           Restaurant, budget, permissions, Google connection
-│   └── approve/[token]/        page opened from the email approve link (confirm click)
-├── components/
-│   ├── layout/                 sidebar, top bar, page header
-│   └── ui/                     button, card, badge, table, empty state, stat, skeleton
-└── lib/
-    ├── api.ts                  typed client for the backend
-    ├── types.ts                shared types (mirror of backend schemas)
-    └── format.ts               money, quantity and date formatting
+│   ├── login/                  email/password and Google sign-in
+│   ├── (dashboard)/            signed-in pages with the sidebar and the "Ask the agent" panel
+│   │   ├── page.tsx            Today: money at stake, decisions, deliveries, runs
+│   │   ├── plan/               Purchasing plan with the expandable calculation
+│   │   ├── orders/             Orders, order detail: permission modes, receipt, invoice upload
+│   │   ├── invoices/           Invoice check: photo, three-way match, credit request
+│   │   ├── stock/              Stock levels, quick count and waste (phone-friendly), gaps
+│   │   ├── sales/              POS sales import, menu and recipes
+│   │   ├── suppliers/          Suppliers with agreed and quoted prices
+│   │   ├── activity/           Activity feed, agent runs with steps and tokens, emails
+│   │   └── settings/           Spending rules, approved suppliers, permissions, Google
+│   └── approve/[token]/        page opened from the morning email (preview never approves)
+├── components/                 auth gate, chat panel, decision panel, calculation view, ui/
+└── lib/                        api client (session token), hooks, types, formatting
 ```
 
 ## Data model
 
-`restaurants` · `items` · `suppliers` · `item_suppliers` · `stock_movements` · `purchase_orders` · `po_lines` · `approval_grants` · `approval_links` · `agent_runs` · `activity_log` · `google_credentials`
+`restaurants` (rules) · `users` (manager/staff) · `suppliers` · `items` · `item_suppliers` (quoted and agreed prices) · `stock_movements` (ledger) · `menu_items` · `recipe_lines` · `sales_imports` · `sales` · `stock_counts` · `purchase_orders` · `po_lines` (with calculation) · `goods_receipts` · `invoices` · `invoice_lines` · `credit_requests` · `approval_grants` · `approval_links` · `outbound_emails` · `agent_runs` · `activity_log` · `google_credentials`
 
-Order status: `draft → awaiting_approval → approved → sent → confirmed → delivered`, with `late`, `failed`, `rejected` and `cancelled` as side states.
+Order status: `draft → awaiting_approval → approved → sent → partly_received / received → closed`, with `rejected` (denied) as a side state. An invoice is `matched`, `disputed` or `review`; a credit request is `draft → sent → credited`.

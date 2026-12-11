@@ -1,68 +1,35 @@
 # API routes
 
-Base URL: `https://api.brain3.eyubirhanu.site` (local: `http://localhost:8000`). All responses are JSON. Errors always use this shape:
+All `/v1` routes need `Authorization: Bearer <token>` from `POST /v1/auth/login` (or Google sign-in). Errors always look like `{"error": {"code", "message", "request_id"}}`. **M** = owner/manager only; others also allow kitchen staff.
 
-```json
-{ "error": { "code": "order_not_found", "message": "Order 12 does not exist.", "request_id": "..." } }
-```
-
-## Health
-| Method | Path | Purpose |
+| Method | Path | What it does |
 |---|---|---|
-| GET | `/health` | Liveness and database check. Used by the keep-alive job and Render |
-
-## Inventory
-| Method | Path | Purpose |
-|---|---|---|
-| GET | `/v1/items` | List items with stock, reorder point and status (ok / low / out) |
-| POST | `/v1/items` | Create an item |
-| PATCH | `/v1/items/{id}` | Update par level, safety stock, pack size |
-| POST | `/v1/stock-movements` | Record usage, delivery or correction |
-| POST | `/v1/stock-movements/{id}/undo` | Undo a movement |
-
-## Suppliers
-| Method | Path | Purpose |
-|---|---|---|
-| GET | `/v1/suppliers` | List suppliers |
-| POST | `/v1/suppliers` | Create a supplier |
-| PATCH | `/v1/suppliers/{id}` | Update a supplier |
-
-## Orders
-| Method | Path | Purpose |
-|---|---|---|
-| GET | `/v1/orders` | List orders, filter by status |
-| GET | `/v1/orders/{id}` | Order with lines, history and email thread status |
-| PATCH | `/v1/orders/{id}` | Edit quantities on a draft |
-| POST | `/v1/orders/{id}/approve` | Approve (creates a grant: once / task / window / always) |
-| POST | `/v1/orders/{id}/reject` | Reject with a reason |
-| POST | `/v1/orders/{id}/mark-delivered` | Record delivery, updates stock |
-
-## Approval links (from the morning email)
-| Method | Path | Purpose |
-|---|---|---|
-| GET | `/v1/approval-links/{token}` | Read what the link would approve (never approves by itself) |
-| POST | `/v1/approval-links/{token}/confirm` | Confirm. One use, expires after 24 h |
-
-## Agent
-| Method | Path | Purpose |
-|---|---|---|
-| POST | `/v1/chat` | Send a message to the agent; returns the reply and action cards |
-| GET | `/v1/runs` | List agent runs with tokens and duration |
-| GET | `/v1/runs/{id}` | Full trace of a run |
-| GET | `/v1/activity` | Activity feed |
-
-## Dashboard and settings
-| Method | Path | Purpose |
-|---|---|---|
-| GET | `/v1/dashboard` | Today screen: KPIs, low stock, orders awaiting approval |
-| GET / PATCH | `/v1/settings` | Restaurant name, timezone, weekly budget, location |
-| GET / POST / DELETE | `/v1/permissions` | Standing permissions (approval grants) |
-| GET | `/v1/google/connect` | Start Google sign-in (Gmail + Calendar) |
-| GET | `/v1/google/callback` | Google sign-in callback |
-| GET | `/v1/google/status` | Connected? Token valid? |
-
-## Scheduler (header `X-Cron-Secret` required)
-| Method | Path | Purpose |
-|---|---|---|
-| POST | `/cron/morning-check` | Forecast, draft orders, email the summary. Safe to repeat |
-| POST | `/cron/delivery-followup` | Check replies and late deliveries. Safe to repeat |
+| POST | `/v1/auth/login` | Email + password → session token |
+| GET | `/v1/auth/me` | Current user and restaurant |
+| GET | `/v1/auth/google/start` | Sign in with Google (registered managers only) |
+| GET | `/v1/google/connect` · `/status` · POST `/disconnect` | Connect Gmail (send) + Calendar (M) |
+| GET | `/v1/dashboard` | Today: money at stake, decisions, deliveries due, runs |
+| GET | `/v1/plan` | Live forecast and order quantities (creates nothing) |
+| GET | `/v1/items` · `/v1/items/{id}/movements` | Stock levels and the ledger |
+| POST | `/v1/movements` | Record waste or staff meals |
+| POST · GET | `/v1/counts` | Record a stock count (gap priced in ETB) · list counts |
+| POST | `/v1/counts/{id}/resolve` | Explain a gap: recount, waste, staff meal, investigate (M) |
+| POST | `/v1/sales/import` | Upload the POS CSV (M) · idempotent by sale id |
+| GET | `/v1/sales/imports` · `/v1/menu` · `/v1/suppliers` | Import history, recipes, suppliers and prices |
+| GET | `/v1/orders` · `/v1/orders/{id}` | Orders, lines with their calculation, rule checks |
+| POST | `/v1/orders/{id}/decision` | Permission: once · task · window · always · deny (M) |
+| PATCH | `/v1/orders/{id}/lines` | Edit a quantity; cancels earlier approval (M) |
+| POST | `/v1/orders/{id}/retry-send` | Retry an approved order that failed to email (M) |
+| POST | `/v1/orders/{id}/receipt` | Confirm what actually arrived |
+| POST | `/v1/orders/{id}/invoice` | Upload the invoice photo → three-way match (M) |
+| GET | `/v1/invoices` · `/v1/invoices/{id}` · `/image` | Invoice checks and photos |
+| PATCH · POST | `/v1/invoices/{id}/credit` · `/credit/send` · `/credit/received` | Edit, approve-and-send (once), mark credited (M) |
+| GET · POST | `/v1/approval-links/{token}` · `/confirm` | Review link from the morning email; preview never approves |
+| GET · PUT | `/v1/policies` · PUT `/v1/suppliers/{id}/approved` | Spending rules and approved suppliers (M to change) |
+| GET · DELETE | `/v1/grants` · `/v1/grants/{id}` | Permissions given; revoke (M) |
+| POST | `/v1/agent/chat` | Ask the agent; returns the reply and every step |
+| GET | `/v1/agent/runs` | Runs with steps, model and tokens |
+| POST | `/v1/agent/run-morning` · `/run-followup` | Run the scheduled jobs now (M) |
+| GET | `/v1/activity` · `/v1/emails` · POST `/v1/emails/{id}/send` | Activity feed, outbox, approve a reminder (M) |
+| POST | `/cron/morning-check` · `/cron/delivery-followup` | Scheduler only (`X-Cron-Secret`); once per day each |
+| GET | `/health` | Server and database status |

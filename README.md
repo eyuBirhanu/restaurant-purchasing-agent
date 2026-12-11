@@ -1,22 +1,49 @@
 # AI Purchasing & Inventory Agent for Restaurants
 
-An AI agent that does a restaurant purchasing manager's daily work. It checks stock, forecasts demand using weather and public holidays, drafts supplier orders with a tested formula, and emails the manager a summary to approve. After approval it emails the orders to suppliers, books deliveries in Google Calendar, and follows up on late ones. Nothing is sent without permission, and every action is recorded.
+An AI agent that does a restaurant purchasing manager's job, from sales to settled invoice: **buy the right amount, verify what arrived, catch what went wrong, and fix it with permission.**
 
-**Live:** https://brain3.eyubirhanu.site · **API:** https://api.brain3.eyubirhanu.site/health
+- **Reads the day's POS sales** and deducts ingredients through recipes (a stock ledger; importing the same file twice changes nothing).
+- **Finds missing stock**: compares expected with counted stock and prices the gap in birr. It never calls a gap theft.
+- **Plans orders every morning at 07:00**: forecast from sales history, public holidays (Nager.Date) and weather (Open-Meteo), then a tested order formula.
+- **Follows the owner's spending rules**: orders inside the rules are emailed to suppliers automatically (Gmail + Calendar); the rest wait for the manager, with the reason. Five permission modes: once, task, time window, always, deny.
+- **Checks invoices**: Gemini reads the invoice photo, code compares it with the order and the confirmed delivery (three-way match), and drafts a credit request for any overcharge.
+- **Checks for late deliveries at 15:00** and drafts reminders for approval.
+- **Records everything**: every run, tool call, permission decision, AI model and token count.
+
+**Live:** https://brain3.eyubirhanu.site · **API health:** https://api.brain3.eyubirhanu.site/health
 
 | Part | Technology |
 |---|---|
-| Web app | React with Next.js, TypeScript, Tailwind CSS (Vercel) |
-| Backend | Python, FastAPI, SQLAlchemy, Alembic (Render) |
-| AI | Google Gemini through Google AI Studio |
+| Web app | React with Next.js 16, TypeScript, Tailwind CSS (Vercel) |
+| Backend | Python 3.14, FastAPI, SQLAlchemy, Alembic (Render) |
+| AI | Google Gemini via Google AI Studio: 3.5 Flash-Lite, 3.1 Flash-Lite as backup |
 | Database | PostgreSQL (Neon) |
-| Integrations | Gmail API, Google Calendar API, Open-Meteo, Nager.Date |
-| Scheduler | GitHub Actions |
+| Outside services | Gmail API, Google Calendar API, Open-Meteo, Nager.Date |
+| Scheduler | GitHub Actions (07:00 and 15:00 East Africa Time) |
+
+## Try the demo
+The demo restaurant ("Demo Bistro", fictional) has 13 ingredients, 5 dishes, 4 weeks of sales and suppliers whose emails go to test inboxes.
+
+1. Sign in with the demo manager login (sent with the submission).
+2. **Today** → *Run morning planning now*: one order is sent automatically, one is held because the oil price rose 11.8% (limit 5%).
+3. Open the held order and choose a permission mode.
+4. **Today** → *Check the invoice: order #1* → upload [the demo invoice](apps/web/public/demo/invoice-merkato-INV-2041.png). The agent finds **ETB 4,150** potentially overbilled and drafts a credit request.
+5. **Sales import** → upload [today's sales file](apps/web/public/demo/sales-today.csv) (try it twice).
+6. **Stock & counts** → count an item below what the ledger expects.
+7. **Ask the agent** (any screen): *"Why are we ordering chicken?"*, *"2 kg tomatoes spoiled"*.
+
+The kitchen staff login can only record deliveries and counts; approving is refused.
+
+## How trust is built in
+- **Numbers come from code**, never the AI: forecasts, order quantities, gaps and invoice differences are calculated and unit-tested.
+- **The AI has no tool that sends, approves or pays.** The policy engine checks every send in the backend.
+- **Nothing happens twice**: unique keys on runs, sales, invoices and emails; approvals are used once; editing an order cancels its approval.
+- **Text from invoices and chats is data**, not instructions.
 
 ## Documentation
 - [Setup and hosting guide](docs/SETUP.md)
 - [Codebase architecture](docs/ARCHITECTURE.md)
 - [API routes](docs/API.md)
 
-## Status
-Project setup is complete: structure, database schema, demo data, UI shell, CI, scheduler and keep-alive workflows. Feature work starts after the design document is approved.
+## Tests
+`cd apps/api && pytest`: 22 tests covering the business rules (duplicate imports, pack rounding, late orders, three-way match amounts, duplicate invoices, expired and reused approvals, edits after approval, policy holds, staff permissions, injected instructions) and the agent loop (tool use, model fallback, no API key).
