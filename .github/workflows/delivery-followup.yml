@@ -1,0 +1,21 @@
+name: Delivery follow-up (15:00 local)
+
+# GitHub schedules run in UTC. 07:00 / 15:00 in Addis Ababa (UTC+3) = 04:00 / 12:00 UTC.
+# Change the cron lines if the restaurant's time zone changes.
+on:
+  schedule:
+    - cron: "0 12 * * *"
+  workflow_dispatch: {}
+
+concurrency: { group: delivery-followup, cancel-in-progress: false }
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash .github/workflows/_call-cron.sh /cron/delivery-followup
+        env:
+          API_URL: ${{ secrets.API_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}

@@ -1,0 +1,22 @@
+# Render Blueprint for the backend. Secrets are set in the Render dashboard (sync: false).
+services:
+  - type: web
+    name: restaurant-purchasing-agent-api
+    runtime: python
+    plan: free
+    rootDir: apps/api
+    buildCommand: pip install . && alembic upgrade head
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers
+    healthCheckPath: /health
+    envVars:
+      - { key: APP_ENV, value: production }
+      - { key: WEB_ORIGIN, value: https://brain3.eyubirhanu.site }
+      - { key: PUBLIC_WEB_URL, value: https://brain3.eyubirhanu.site }
+      - { key: GOOGLE_REDIRECT_URI, value: https://api.brain3.eyubirhanu.site/v1/google/callback }
+      - { key: DATABASE_URL, sync: false }
+      - { key: CRON_SECRET, sync: false }
+      - { key: APPROVAL_LINK_SECRET, sync: false }
+      - { key: GEMINI_API_KEY, sync: false }
+      - { key: GEMINI_MODEL, sync: false }
+      - { key: GOOGLE_CLIENT_ID, sync: false }
+      - { key: GOOGLE_CLIENT_SECRET, sync: false }

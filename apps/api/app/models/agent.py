@@ -1,0 +1,40 @@
+from datetime import datetime
+
+from sqlalchemy import JSON, DateTime, ForeignKey, String, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.db import Base
+from app.models.base import IdMixin, TimestampMixin
+
+
+class AgentRun(IdMixin, TimestampMixin, Base):
+    """One full agent run: what started it, every step, the reply, tokens and time."""
+
+    __tablename__ = "agent_runs"
+
+    restaurant_id: Mapped[str] = mapped_column(ForeignKey("restaurants.id"), index=True)
+    trigger: Mapped[str] = mapped_column(String(30))  # chat | morning_check | followup
+    run_key: Mapped[str | None] = mapped_column(String(80), unique=True)  # dedupes cron runs
+    status: Mapped[str] = mapped_column(String(20), default="running")  # running|ok|failed
+    input_text: Mapped[str | None] = mapped_column(Text)
+    reply_text: Mapped[str | None] = mapped_column(Text)
+    steps: Mapped[list] = mapped_column(JSON, default=list)
+    input_tokens: Mapped[int] = mapped_column(default=0)
+    output_tokens: Mapped[int] = mapped_column(default=0)
+    duration_ms: Mapped[int] = mapped_column(default=0)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    error: Mapped[str | None] = mapped_column(Text)
+
+
+class ActivityLog(IdMixin, TimestampMixin, Base):
+    """Human-readable feed: what happened, why, and the result."""
+
+    __tablename__ = "activity_log"
+
+    restaurant_id: Mapped[str] = mapped_column(ForeignKey("restaurants.id"), index=True)
+    run_id: Mapped[str | None] = mapped_column(ForeignKey("agent_runs.id"))
+    actor: Mapped[str] = mapped_column(String(20))  # agent | manager | system
+    action: Mapped[str] = mapped_column(String(60))
+    summary: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(20), default="ok")  # ok | blocked | failed
+    details: Mapped[dict] = mapped_column(JSON, default=dict)
