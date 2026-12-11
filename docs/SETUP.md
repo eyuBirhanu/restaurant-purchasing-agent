@@ -48,7 +48,7 @@ npm run lint ; npx next typegen ; npx tsc --noEmit ; npm run build
 
 Put each value in `apps/api/.env`. Never commit it.
 
-1. **Gemini:** go to https://aistudio.google.com, choose **Get API key**, then **Create API key in new project**. Set `GEMINI_API_KEY`. Open **Rate limits**, pick a Flash model that has a free limit, and set `GEMINI_MODEL` to its exact name.
+1. **Gemini:** go to https://aistudio.google.com, choose **Get API key**, then **Create API key in new project**. Set `GEMINI_API_KEY`. The models are already set in `.env.example`: `gemini-3.5-flash-lite` for everyday work (500 requests a day free), `gemini-3.1-flash-lite` as a backup (another 500), and `gemini-3.6-flash` for hard decisions only (20 a day). Check **Rate Limit** in AI Studio if these change.
 2. **Google Cloud (Gmail + Calendar):**
    1. Go to https://console.cloud.google.com and create a project called `restaurant-purchasing-agent`. **Don't enable billing.**
    2. Under **APIs & Services → Library**, enable **Gmail API** and **Google Calendar API**.

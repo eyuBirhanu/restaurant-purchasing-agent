@@ -18,7 +18,12 @@ class Settings(BaseSettings):
     approval_link_secret: str = Field(default="dev-only-change-me", repr=False)
 
     gemini_api_key: str = Field(default="", repr=False)
-    gemini_model: str = "gemini-3.6-flash"
+    # Everyday work (reading messages, choosing actions): 15 RPM / 500 RPD on the free tier.
+    gemini_model: str = "gemini-3.5-flash-lite"
+    # Used when the main model is busy (503) or out of daily quota: another 500 RPD.
+    gemini_fallback_model: str = "gemini-3.1-flash-lite"
+    # Hard trade-offs only (budget cuts, supplier choice): 5 RPM / 20 RPD, so used sparingly.
+    gemini_reasoning_model: str = "gemini-3.6-flash"
 
     google_client_id: str = ""
     google_client_secret: str = Field(default="", repr=False)
