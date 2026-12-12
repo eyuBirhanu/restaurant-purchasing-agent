@@ -238,6 +238,59 @@ def edit_line(
     return order
 
 
+def shortage_lines(db: Session, order: PurchaseOrder) -> list[dict]:
+    """What arrived short on a recorded delivery, worked out from the receipt (not by the AI)."""
+    out = []
+    for line in order.lines:
+        if line.received_quantity is None:
+            continue
+        missing = qty(line.quantity) - qty(line.received_quantity)
+        if missing > 0:
+            item = db.get(Item, line.item_id)
+            out.append(
+                {
+                    "item": item.name,
+                    "unit": item.unit,
+                    "ordered": qty(line.quantity),
+                    "received": qty(line.received_quantity),
+                    "missing": missing,
+                    "value": money(missing * Decimal(line.unit_price)),
+                }
+            )
+    return out
+
+
+def shortage_notice(db: Session, restaurant: Restaurant, order: PurchaseOrder):
+    """Draft (once) the note telling the supplier what was missing. A person approves sending."""
+    lines = shortage_lines(db, order)
+    if not lines:
+        return None
+    supplier = db.get(Supplier, order.supplier_id)
+    n = lambda d: f"{d.normalize():f}"  # noqa: E731
+    body = (
+        f"Hello {supplier.contact_name or supplier.name},\n\n"
+        f"We received order #{order.number}, but some items were short:\n\n"
+        + "\n".join(
+            f"- {x['item']}: {n(x['received'])} of {n(x['ordered'])} {x['unit']} received "
+            f"({n(x['missing'])} {x['unit']} missing)"
+            for x in lines
+        )
+        + "\n\nPlease deliver the missing items, or invoice us only for what arrived. "
+        "We check every invoice against what we received.\n\n"
+        f"Thank you,\n{restaurant.name}"
+    )
+    return mailer.draft(
+        db,
+        restaurant,
+        f"shortage:{order.id}",
+        "shortage",
+        supplier.email,
+        f"Short delivery: order #{order.number}",
+        body,
+        order_id=order.id,
+    )
+
+
 def record_receipt(
     db: Session,
     restaurant: Restaurant,
@@ -275,13 +328,20 @@ def record_receipt(
         if got < Decimal(line.quantity):
             short.append(f"{item.name} {got:f} of {qty(line.quantity):f} {item.unit}")
     order.status = "partly_received" if short else "received"
+    if short:
+        db.flush()
+        shortage_notice(db, restaurant, order)  # drafted now; the manager approves sending
     log(
         db,
         restaurant.id,
         "staff",
         "delivery_received",
         f"Order #{order.number} received"
-        + (f"; short: {', '.join(short)}." if short else " in full."),
+        + (
+            f"; short: {', '.join(short)}. A note to the supplier is ready for approval."
+            if short
+            else " in full."
+        ),
         status="warning" if short else "ok",
         order_id=order.id,
         by=by,

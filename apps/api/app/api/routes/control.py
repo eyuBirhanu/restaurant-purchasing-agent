@@ -487,6 +487,9 @@ def emails(ctx: Current = Depends(current), db: Session = Depends(get_db)):
     return {"emails": [S.email(e) for e in rows]}
 
 
+SENDABLE = ("reminder", "shortage")  # drafts the agent writes that a manager approves
+
+
 @router.get("/emails/{email_id}/html", tags=["emails"])
 def email_html_view(email_id: str, ctx: Current = Depends(current), db: Session = Depends(get_db)):
     """The email as the recipient sees it (the same template the mailer sends)."""
@@ -503,8 +506,8 @@ def approve_email(email_id: str, ctx: Current = Depends(manager), db: Session = 
     e = db.get(OutboundEmail, email_id)
     if not e or e.restaurant_id != ctx.restaurant.id:
         raise AppError(404, "not_found", "Email not found.")
-    if e.kind != "reminder":
-        raise AppError(409, "not_allowed", "Only reminder drafts are approved here.")
+    if e.kind not in SENDABLE:
+        raise AppError(409, "not_allowed", "Only reminders and shortage notes are approved here.")
     if e.status == "sent":
         raise AppError(409, "already_sent", "This email was already sent.")
     try:
@@ -517,7 +520,7 @@ def approve_email(email_id: str, ctx: Current = Depends(manager), db: Session = 
         ctx.restaurant.id,
         "manager",
         "reminder_sent",
-        f"{ctx.user.name} approved the reminder: {e.subject}.",
+        f"{ctx.user.name} approved sending: {e.subject}.",
     )
     db.commit()
     return S.email(e)
@@ -558,7 +561,7 @@ def dashboard(ctx: Current = Depends(current), db: Session = Depends(get_db)):
         db.scalars(
             select(OutboundEmail).where(
                 OutboundEmail.restaurant_id == rid,
-                OutboundEmail.kind == "reminder",
+                OutboundEmail.kind.in_(SENDABLE),
                 OutboundEmail.status == "draft",
             )
         )
@@ -662,11 +665,13 @@ def dashboard(ctx: Current = Depends(current), db: Session = Depends(get_db)):
         ]
         + [
             {
-                "kind": "reminder",
-                "id": e.id,
+                "kind": "shortage" if e.kind == "shortage" else "reminder",
+                "id": e.order_id if e.kind == "shortage" else e.id,
                 "title": e.subject,
                 "amount": None,
-                "detail": "Reminder to the supplier, ready to send.",
+                "detail": "Short-delivery note to the supplier, ready to send."
+                if e.kind == "shortage"
+                else "Reminder to the supplier, ready to send.",
             }
             for e in reminders
         ]

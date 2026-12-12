@@ -180,6 +180,13 @@ def _run(db: Session, ctx: Current, a: AgentAction) -> str:
         case "send_credit_request":
             order_routes.send_credit(p["invoice_id"], ctx, db)
             return "Credit request emailed. It counts as disputed until the supplier credits it."
+        case "shortage_notice":
+            o = db.get(PurchaseOrder, p["order_id"])
+            email = orders.shortage_notice(db, r, o)
+            db.commit()
+            control.approve_email(email.id, ctx, db)
+            a.link = f"/orders/{o.id}"
+            return f"Short-delivery note emailed to {db.get(Supplier, o.supplier_id).name}."
         case "send_reminder":
             o = db.get(PurchaseOrder, p["order_id"])
             email = db.scalar(

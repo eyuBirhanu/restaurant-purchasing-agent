@@ -16,7 +16,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorNote, LoadingRows } from "@/components/ui/feedback";
 
-type Decision = { kind: "order" | "invoice" | "gap" | "reminder"; id: string; title: string; amount: number | null; detail: string };
+type Decision = { kind: "order" | "invoice" | "gap" | "reminder" | "shortage"; id: string; title: string; amount: number | null; detail: string };
 type Dashboard = {
   date: string; restaurant: string;
   money: { disputed_open: number; recovered: number; stock_gaps: number };
@@ -27,9 +27,9 @@ type Dashboard = {
 };
 
 const HREF: Record<Decision["kind"], (id: string) => string> = {
-  order: (id) => `/orders/${id}`, invoice: (id) => `/invoices/${id}`, gap: () => "/stock", reminder: () => "/activity#emails",
+  order: (id) => `/orders/${id}`, invoice: (id) => `/invoices/${id}`, gap: () => "/stock", reminder: () => "/activity#emails", shortage: (id) => `/orders/${id}`,
 };
-const KIND: Record<Decision["kind"], string> = { order: "Order", invoice: "Invoice", gap: "Stock gap", reminder: "Reminder" };
+const KIND: Record<Decision["kind"], string> = { order: "Order", invoice: "Invoice", gap: "Stock gap", reminder: "Reminder", shortage: "Short delivery" };
 
 export default function TodayPage() {
   const { user } = useMe();

@@ -24,6 +24,7 @@ const VERBS: Record<string, (a: Record<string, unknown>) => string> = {
   propose_item_change: (a) => `Prepared a ${a.item_name} settings change`,
   propose_price_change: (a) => `Prepared a ${a.item_name} price change`,
   propose_send_credit_request: () => "Prepared the credit request email",
+  propose_shortage_notice: (a) => `Prepared a short-delivery note for order #${a.order_number}`,
   propose_send_reminder: (a) => `Prepared a reminder for order #${a.order_number}`,
   propose_resolve_gap: (a) => `Prepared an explanation for the ${a.item_name} gap`,
   propose_run_planning: () => "Prepared a planning run",

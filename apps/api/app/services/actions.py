@@ -17,6 +17,7 @@ from app.models import (
     ItemSupplier,
     MenuItem,
     OrderLine,
+    OutboundEmail,
     PurchaseOrder,
     Restaurant,
     StockCount,
@@ -426,6 +427,43 @@ class Proposals:
             {"order_id": o.id},
             f"Email a delivery reminder for order #{o.number} to {self._sup_name(o)}",
             [f"Expected delivery: {o.expected_delivery:%A %d %B}"],
+            f"/orders/{o.id}",
+        )
+
+    def shortage_notice(self, order_number) -> AgentAction:
+        from app.services import orders
+
+        o = self.order(order_number)
+        lines = orders.shortage_lines(self.db, o)
+        if not lines:
+            if o.status in ("sent", "approved"):
+                raise Invalid(
+                    f"Order #{o.number}'s delivery hasn't been recorded yet. Record what arrived "
+                    "on the order's page first."
+                )
+            raise Invalid(f"Nothing was missing from order #{o.number}.")
+        sent = self.db.scalar(
+            select(OutboundEmail).where(
+                OutboundEmail.order_id == o.id,
+                OutboundEmail.kind == "shortage",
+                OutboundEmail.status == "sent",
+            )
+        )
+        if sent:
+            raise Invalid(f"{self._sup_name(o)} was already told about this shortage.")
+        return self._make(
+            "shortage_notice",
+            {"order_id": o.id},
+            f"Tell {self._sup_name(o)} what was missing from order #{o.number}",
+            [
+                *(
+                    f"{x['item']}: {x['received'].normalize():f} of {x['ordered'].normalize():f} "
+                    f"{x['unit']} received, {x['missing'].normalize():f} missing "
+                    f"(ETB {x['value']:,})"
+                    for x in lines
+                ),
+                "Asks them to deliver the rest or invoice only what arrived.",
+            ],
             f"/orders/{o.id}",
         )
 

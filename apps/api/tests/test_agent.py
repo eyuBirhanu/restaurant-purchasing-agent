@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from google.genai import errors as genai_errors
 from sqlalchemy import select
 
+from app.core.config import get_settings
 from app.models import AgentAction, AgentRun, Item, PurchaseOrder, Restaurant, StockCount
 from app.services import agent, gemini, runs
 from app.services.external import Signals
@@ -209,6 +210,50 @@ def test_add_supplier_through_chat(db, client, monkeypatch):
         "/v1/suppliers", json={"name": "ayele abebe vegetable store", "email": "a@b.co"}, headers=h
     )
     assert again.status_code == 409
+
+
+def test_short_delivery_note_not_a_credit(db, client, monkeypatch, fake_mail):
+    """Order #1 arrived 3 kg short. That's a note to the supplier, drafted from the receipt,
+    sent only after Confirm; no credit request exists until an invoice is checked."""
+    h = login(client)
+    decisions = client.get("/v1/dashboard", headers=h).json()["decisions"]
+    assert any(d["title"] == "Short delivery: order #1" for d in decisions)
+    _script(monkeypatch, [("propose_send_credit_request", {"invoice_number": "INV-2041"})], "x")
+    res = client.post("/v1/agent/chat", json={"message": "x"}, headers=h).json()
+    assert res["actions"] == [] and res["steps"][0]["ok"] is False  # no invoice, no credit
+    _script(monkeypatch, [("propose_shortage_notice", {"order_number": 1})], "Please confirm.")
+    res = client.post("/v1/agent/chat", json={"message": "x"}, headers=h).json()
+    [a] = res["actions"]
+    assert "Chicken: 17 of 20 kg received, 3 missing (ETB 1,950.00)" in a["details"][0]
+    out = client.post(f"/v1/agent/actions/{a['id']}/confirm", headers=h).json()
+    assert out["status"] == "done", out
+    assert fake_mail[-1].subject == "Short delivery: order #1"
+    assert "17 of 20 kg received (3 kg missing)" in fake_mail[-1].body
+    order = client.get("/v1/orders", headers=h).json()["orders"][-1]
+    full = client.get(f"/v1/orders/{order['id']}", headers=h).json()
+    assert full["shortage_notice"]["status"] == "sent" and full["shortage"][0]["missing"] == 3
+
+
+def test_last_step_answers_instead_of_giving_up(db, monkeypatch):
+    """On its last step the model gets no tools, so it must answer with what it found."""
+    steps = get_settings().agent_max_steps
+    _script(
+        monkeypatch,
+        *[[("list_orders", {"limit": i})] for i in range(1, steps)],
+        "Here is what I found.",
+    )
+    configs = []
+    fake = gemini.generate
+    monkeypatch.setattr(
+        gemini,
+        "generate",
+        lambda c, config, reasoning=False: configs.append(config) or fake(c, config),
+    )
+    r = db.scalar(select(Restaurant))
+    run, _ = agent.chat(db, r, "owner", "x")
+    assert run.reply_text == "Here is what I found."
+    assert configs[-1].tool_config.function_calling_config.mode == "NONE"
+    assert configs[0].tool_config is None
 
 
 def test_invalid_proposal_is_refused_with_a_reason(db, monkeypatch):

@@ -21,6 +21,8 @@ export type Order = {
     backorder_date: string | null }[];
   receipt?: { received_by: string; received_on: string; note: string | null } | null;
   invoice_id?: string | null;
+  shortage?: { item: string; unit: string; ordered: number; received: number; missing: number; value: number }[];
+  shortage_notice?: { id: string; status: string; sent_at: string | null } | null;
 };
 
 export type Finding = {

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Fragment, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { AlertTriangle, ArrowLeft, Calculator, Camera, CheckCircle2, PackageCheck, Pencil } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Calculator, Camera, CheckCircle2, PackageCheck, Pencil, Send } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAction, useApi } from "@/lib/use-api";
 import { dateTime, day, etb, qty } from "@/lib/format";
@@ -47,6 +47,7 @@ export function OrderDetail() {
   const receipt = useAction();
   const upload = useAction();
   const edit = useAction();
+  const notice = useAction();
   const [open, setOpen] = useState<string | null>(null);
   const [received, setReceived] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState<{ line: string; value: string } | null>(null);
@@ -75,6 +76,11 @@ export function OrderDetail() {
     const body = Object.fromEntries(lines.map((l) => [l.id, Number(received[l.id] ?? l.quantity)]));
     const r = await receipt.run(() => api<Order>(`/v1/orders/${id}/receipt`, { method: "POST", json: { lines: body } }), "Delivery recorded; stock updated");
     if (r) setData(r);
+  }
+  async function sendNotice() {
+    if (!order?.shortage_notice) return;
+    const ok = await notice.run(() => api(`/v1/emails/${order.shortage_notice!.id}/send`, { method: "POST" }), `Note sent to ${order.supplier.name}`);
+    if (ok) setData(await api<Order>(`/v1/orders/${id}`));
   }
   async function uploadInvoice(file: File) {
     const form = new FormData();
@@ -175,6 +181,28 @@ export function OrderDetail() {
               <ErrorNote message={receipt.error} />
               <Button type="submit" disabled={receipt.busy}><PackageCheck className="size-4" /> Confirm received</Button>
             </form>
+          </Card>
+        )}
+
+        {!!order.shortage?.length && (
+          <Card>
+            <CardHeader title="Short delivery"
+              description={order.shortage_notice?.status === "sent" ? `${order.supplier.name} was told ${dateTime(order.shortage_notice.sent_at)}` : "Tell the supplier, so they deliver the rest or invoice only what arrived"}
+              action={order.shortage_notice?.status === "sent" ? <Badge tone="ok">supplier told</Badge> : <Badge tone="warn">not told yet</Badge>} />
+            <ul className="divide-y divide-slate-100 text-sm">
+              {order.shortage.map((x) => (
+                <li key={x.item} className="flex items-center justify-between gap-3 px-5 py-2.5">
+                  <span><span className="font-medium">{x.item}</span> <span className="text-slate-500">{qty(x.received, x.unit)} of {qty(x.ordered, x.unit)} arrived</span></span>
+                  <span className="tabular-nums text-slate-700">{qty(x.missing, x.unit)} missing · {etb(x.value)}</span>
+                </li>
+              ))}
+            </ul>
+            {isManager && order.shortage_notice && order.shortage_notice.status !== "sent" && (
+              <div className="border-t border-slate-100 px-5 py-3">
+                <Button size="sm" disabled={notice.busy} onClick={sendNotice}><Send className="size-3.5" /> Send the note to {order.supplier.name}</Button>
+                <ErrorNote message={notice.error} />
+              </div>
+            )}
           </Card>
         )}
 

@@ -29,7 +29,7 @@ from app.models import (
     Supplier,
     User,
 )
-from app.services import ledger
+from app.services import ledger, orders
 from app.services.common import local_today, log, money, qty
 from app.services.sales_import import usage_for_sales
 
@@ -307,12 +307,15 @@ def load(db: Session) -> Restaurant:
             db, items[name], "delivery", D(got), today, "receipt", receipt.id, note="Order #1"
         )
     po.status = "partly_received"
+    db.flush()
+    orders.shortage_notice(db, r, po)  # the note to Merkato, waiting for the owner's approval
     log(
         db,
         r.id,
         "staff",
         "delivery_received",
-        "Order #1 received; short: Chicken 17 of 20 kg.",
+        "Order #1 received; short: Chicken 17 of 20 kg. A note to the supplier is ready for "
+        "approval.",
         status="warning",
         order_id=po.id,
     )

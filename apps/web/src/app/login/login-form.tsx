@@ -88,7 +88,7 @@ export function LoginForm() {
         </div>
         <div className="mt-4 rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
           <p className="text-xs font-semibold text-slate-700">Demo accounts</p>
-          <p className="mt-0.5 text-xs text-slate-500">Fictional restaurant data. The password is in the email you received.</p>
+          <p className="mt-0.5 text-xs text-slate-500">Fictional restaurant data. Ask the person who shared this link for the password.</p>
           <ul className="mt-3 space-y-2">
             {DEMO.map((d) => (
               <li key={d.email} className="flex items-center justify-between gap-3">

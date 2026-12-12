@@ -55,6 +55,24 @@ def order(db: Session, o: PurchaseOrder, full: bool = False) -> dict:
             }
             for line in o.lines
         ]
+        from app.models import OutboundEmail
+        from app.services.orders import shortage_lines
+
+        data["shortage"] = [
+            {
+                k: (f(v) if k in ("ordered", "received", "missing", "value") else v)
+                for k, v in x.items()
+            }
+            for x in shortage_lines(db, o)
+        ]
+        note = (
+            db.query(OutboundEmail)
+            .filter(OutboundEmail.order_id == o.id, OutboundEmail.kind == "shortage")
+            .first()
+        )
+        data["shortage_notice"] = (
+            {"id": note.id, "status": note.status, "sent_at": note.sent_at} if note else None
+        )
         receipt = db.query(GoodsReceipt).filter(GoodsReceipt.order_id == o.id).first()
         data["receipt"] = (
             None

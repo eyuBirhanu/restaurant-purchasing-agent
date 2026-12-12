@@ -102,8 +102,8 @@ export default function ActivityPage() {
                 <p className="text-xs text-slate-500">To {e.to}</p>
                 <EmailPreview id={e.id} />
                 {e.error && <p className="text-xs text-red-700">{e.error}</p>}
-                {e.kind === "reminder" && e.status !== "sent" && user.role === "manager" && (
-                  <Button size="sm" disabled={act.busy} onClick={() => sendReminder(e.id)}><Send className="size-3.5" /> Approve and send reminder</Button>
+                {["reminder", "shortage"].includes(e.kind) && e.status !== "sent" && user.role === "manager" && (
+                  <Button size="sm" disabled={act.busy} onClick={() => sendReminder(e.id)}><Send className="size-3.5" /> Approve and send</Button>
                 )}
               </div>
             )}

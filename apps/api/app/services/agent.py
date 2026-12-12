@@ -27,7 +27,7 @@ from app.models import (
     Supplier,
 )
 from app.models.base import new_id
-from app.services import counts, forecast, gemini, ledger
+from app.services import counts, forecast, gemini, ledger, orders
 from app.services.actions import RULES, Invalid, Proposals
 from app.services.common import local_today, log, money, qty
 from app.services.external import live_signals
@@ -58,7 +58,16 @@ How you work:
   returned, e.g. [Order #2](/orders/9f3c...). Never invent or shorten a link; if you have none,
   write no link.
 - To record a count or waste with no item named, just ask which item and how much (no tools).
-- Write names properly: capital letters and correct spelling ("Ayele Abebe Vegetable Store")."""
+- Write names properly: capital letters and correct spelling ("Ayele Abebe Vegetable Store").
+
+How purchasing problems are handled (follow this, don't improvise):
+- Short delivery (less arrived than ordered): the supplier is told with a short-delivery note
+  (propose_shortage_notice): deliver the rest or invoice only what arrived. This is NOT a credit.
+- Overbilling (an invoice charges more than ordered/received or above agreed prices): only after
+  the invoice photo is checked on the order's page does a credit request exist; then
+  propose_send_credit_request sends it. If no invoice was checked yet, say so and point to the
+  order's link to upload it. Never offer a credit request that doesn't exist yet.
+- Late delivery: propose_send_reminder."""
 
 
 def _fn(
@@ -217,9 +226,18 @@ TOOLS = [
             ),
             _fn(
                 "propose_send_credit_request",
-                "Email the drafted credit request for an invoice.",
+                "Email the credit request drafted after an invoice check found overbilling. Only "
+                "for an invoice that was already checked; a short delivery is not a credit.",
                 {"invoice_number": S_},
                 ["invoice_number"],
+            ),
+            _fn(
+                "propose_shortage_notice",
+                "Tell the supplier what was missing from a short delivery (deliver the rest or "
+                "invoice only what arrived). The items and amounts come from the recorded "
+                "delivery.",
+                {"order_number": ORDER_NO},
+                ["order_number"],
             ),
             _fn(
                 "propose_send_reminder",
@@ -437,6 +455,15 @@ class Tools:
                 for x in o.lines
             ],
             "supplier_updates": [u.get("summary") for u in o.supplier_updates or []],
+            "short_delivery": [
+                {
+                    k: float(v) if k in ("ordered", "received", "missing", "value") else v
+                    for k, v in x.items()
+                }
+                for x in orders.shortage_lines(self.db, o)
+            ],
+            "invoice_checked": self.db.scalar(select(Invoice.id).where(Invoice.order_id == o.id))
+            is not None,
         }
 
     def get_rules(self) -> dict:
@@ -501,7 +528,7 @@ class Tools:
         reminders = db.scalars(
             select(OutboundEmail).where(
                 OutboundEmail.restaurant_id == rid,
-                OutboundEmail.kind == "reminder",
+                OutboundEmail.kind.in_(("reminder", "shortage")),
                 OutboundEmail.status == "draft",
             )
         )
@@ -534,7 +561,26 @@ class Tools:
                 }
                 for g in gaps
             ],
-            "reminders": [{"subject": e.subject} for e in reminders],
+            "emails_to_approve": [{"subject": e.subject} for e in reminders],
+            "invoices_to_check": [
+                {
+                    "order": o.number,
+                    "supplier": db.get(Supplier, o.supplier_id).name,
+                    "what": "Delivered; upload the supplier's invoice photo to check it.",
+                    "link": f"/orders/{o.id}",
+                }
+                for o in db.scalars(
+                    select(PurchaseOrder).where(
+                        PurchaseOrder.restaurant_id == rid,
+                        PurchaseOrder.status.in_(("partly_received", "received")),
+                        PurchaseOrder.id.not_in(
+                            select(Invoice.order_id).where(
+                                Invoice.restaurant_id == rid, Invoice.order_id.is_not(None)
+                            )
+                        ),
+                    )
+                )
+            ],
         }
 
     def recent_activity(self, limit: int = 8) -> dict:
@@ -620,6 +666,18 @@ def chat(
     try:
         for step in range(1, s.agent_max_steps + 1):
             emit({"type": "thinking"})
+            if step == s.agent_max_steps:  # last step: no more tools, answer with what we have
+                config = config.model_copy(
+                    update={
+                        "tool_config": types.ToolConfig(
+                            function_calling_config=types.FunctionCallingConfig(mode="NONE")
+                        ),
+                        "system_instruction": config.system_instruction
+                        + "\n\nYou have no steps left. Answer now from what you found. If you "
+                        "could not do what was asked, say so plainly and say what the person "
+                        "can do instead (with a link if a tool gave one).",
+                    }
+                )
             if on_step:  # stream the answer's words to the screen as they are written
                 result = gemini.generate_stream(
                     contents, config, lambda t: emit({"type": "delta", "text": t})
