@@ -27,3 +27,9 @@ body {
 ::selection {
   @apply bg-brand-100;
 }
+
+/* Slide-out panel */
+@keyframes drawer-in { from { transform: translateX(100%); } to { transform: translateX(0); } }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+.drawer-in { animation: drawer-in 200ms ease-out; }
+.fade-in { animation: fade-in 150ms ease-out; }

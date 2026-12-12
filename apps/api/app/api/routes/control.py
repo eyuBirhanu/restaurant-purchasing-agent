@@ -487,6 +487,17 @@ def emails(ctx: Current = Depends(current), db: Session = Depends(get_db)):
     return {"emails": [S.email(e) for e in rows]}
 
 
+@router.get("/emails/{email_id}/html", tags=["emails"])
+def email_html_view(email_id: str, ctx: Current = Depends(current), db: Session = Depends(get_db)):
+    """The email as the recipient sees it (the same template the mailer sends)."""
+    from app.services import email_html
+
+    e = db.get(OutboundEmail, email_id)
+    if not e or e.restaurant_id != ctx.restaurant.id:
+        raise AppError(404, "not_found", "Email not found.")
+    return {"html": email_html.render(e.subject, e.body, ctx.restaurant.name)}
+
+
 @router.post("/emails/{email_id}/send", tags=["emails"])
 def approve_email(email_id: str, ctx: Current = Depends(manager), db: Session = Depends(get_db)):
     e = db.get(OutboundEmail, email_id)

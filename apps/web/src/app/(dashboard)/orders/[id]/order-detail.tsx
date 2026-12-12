@@ -3,10 +3,10 @@
 import Link from "next/link";
 import { Fragment, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowLeft, Camera, ChevronDown, ChevronRight, PackageCheck, Pencil } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Calculator, Camera, CheckCircle2, PackageCheck, Pencil } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAction, useApi } from "@/lib/use-api";
-import { dateTime, day, etb, label, qty } from "@/lib/format";
+import { dateTime, day, etb, qty } from "@/lib/format";
 import type { Invoice, Order } from "@/lib/types";
 import { useMe } from "@/components/auth";
 import { PageHeader } from "@/components/layout/page-header";
@@ -19,6 +19,23 @@ import { CalculationView } from "@/components/calculation";
 import { DecisionPanel, type DecisionBody } from "@/components/decision-panel";
 import { SupplierUpdateCard, SupplierUpdateImpact } from "@/components/supplier-update";
 import { Badge } from "@/components/ui/badge";
+import { Drawer } from "@/components/ui/drawer";
+
+/** "Stock will run short before the next delivery: Chicken 40.000 kg." → the sentence only;
+ *  the items are in the table right below. */
+function shortReason(reason: string) {
+  const first = reason.split(":")[0].trim();
+  return first.endsWith(".") ? first : `${first}.`;
+}
+
+function Fact({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-xs text-slate-500">{label}</dt>
+      <dd className="mt-0.5 truncate text-sm font-medium text-slate-900">{children}</dd>
+    </div>
+  );
+}
 
 export function OrderDetail() {
   const { id } = useParams<{ id: string }>();
@@ -71,11 +88,18 @@ export function OrderDetail() {
       <Link href="/orders" className="mb-3 inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-800"><ArrowLeft className="size-3" /> Orders</Link>
       <PageHeader
         title={`Order #${order.number} · ${order.supplier.name}`}
-        description={`${etb(order.total)} · ordered ${day(order.order_date)} · delivery ${day(order.expected_delivery)}`}
         actions={<>{order.is_emergency && <Badge tone="danger">emergency</Badge>}<StatusBadge status={order.status} /></>}
       />
       <div className="space-y-4">
-        {order.reason && <p className="text-sm text-slate-600"><span className="font-medium text-slate-800">Why: </span>{order.reason}</p>}
+        <Card>
+          <dl className="grid grid-cols-2 gap-4 px-5 py-4 sm:grid-cols-4">
+            <Fact label="Total">{etb(order.total)}</Fact>
+            <Fact label="Items">{lines.length}</Fact>
+            <Fact label="Ordered">{day(order.order_date)}</Fact>
+            <Fact label="Expected delivery">{day(order.expected_delivery)}</Fact>
+          </dl>
+          {order.reason && <p className="border-t border-slate-100 px-5 py-3 text-sm text-slate-600"><span className="font-medium text-slate-800">Why: </span>{shortReason(order.reason)}</p>}
+        </Card>
         {order.last_error && (
           <div className="space-y-2"><ErrorNote message={order.last_error} />
             {isManager && order.status === "approved" && <Button size="sm" variant="secondary" onClick={retry} disabled={decision.busy}>Retry sending</Button>}
@@ -89,14 +113,13 @@ export function OrderDetail() {
         )}
 
         <Card>
-          <CardHeader title="Items" description="Click an item to see how the quantity was calculated" />
+          <CardHeader title="Items" description="Click an item to see how the amount was worked out" />
           <Table>
-            <THead><tr><Th className="w-8" /><Th>Item</Th><Th className="text-right">Ordered</Th><Th className="text-right">Price</Th><Th className="text-right">Line total</Th><Th className="text-right">Received</Th></tr></THead>
+            <THead><tr><Th>Item</Th><Th className="text-right">Ordered</Th><Th className="text-right">Price</Th><Th className="text-right">Line total</Th><Th className="text-right">Received</Th><Th className="w-8" /></tr></THead>
             <tbody>
               {lines.map((l) => (
                 <Fragment key={l.id}>
-                  <tr className="cursor-pointer hover:bg-slate-50" onClick={() => setOpen(open === l.id ? null : l.id)}>
-                    <Td>{open === l.id ? <ChevronDown className="size-4 text-slate-400" /> : <ChevronRight className="size-4 text-slate-400" />}</Td>
+                  <tr className="cursor-pointer hover:bg-slate-50" onClick={() => setOpen(l.id)}>
                     <Td className="font-medium">{l.item}</Td>
                     <Td className="text-right tabular-nums" onClick={(e) => editable && e.stopPropagation()}>
                       {editing?.line === l.id ? (
@@ -114,8 +137,8 @@ export function OrderDetail() {
                     <Td className="text-right tabular-nums">{etb(l.quantity * l.unit_price)}</Td>
                     <Td className="text-right tabular-nums">{l.received_quantity === null ? (l.confirmed_quantity !== null ? <span className="text-xs text-amber-700">{qty(l.confirmed_quantity, l.unit)} on time{l.backorder_date ? `, rest ${day(l.backorder_date)}` : ""}</span> : "-") : (
                       <span className={l.received_quantity < l.quantity ? "font-medium text-red-700" : ""}>{qty(l.received_quantity, l.unit)}</span>)}</Td>
+                    <Td><Calculator className="size-4 text-slate-400" aria-label="How this amount was worked out" /></Td>
                   </tr>
-                  {open === l.id && <tr><td colSpan={6} className="border-b border-slate-100 bg-slate-50/50 px-6 py-4"><CalculationView calc={l.calculation} unit={l.unit} /></td></tr>}
                 </Fragment>
               ))}
             </tbody>
@@ -177,20 +200,40 @@ export function OrderDetail() {
           </Card>
         )}
 
-        {order.policy?.checks && order.policy.checks.length > 0 && (
-          <Card>
-            <CardHeader title="Rule check" description={`Decision: ${label(order.policy.decision ?? "-")} · version ${order.version}`} />
-            <ul className="divide-y divide-slate-100 text-sm">
-              {order.policy.checks.map((c) => (
-                <li key={c.code + c.detail} className="flex items-start gap-2 px-5 py-2">
-                  <span className={c.ok ? "text-green-600" : "text-red-600"}>{c.ok ? "✓" : "✗"}</span>{c.detail}
-                </li>
-              ))}
-            </ul>
-          </Card>
-        )}
-        <p className="text-xs text-slate-400">Created {dateTime(order.created_at)}{order.sent_at && ` · emailed ${dateTime(order.sent_at)}`}</p>
+        {order.policy?.checks && order.policy.checks.length > 0 && (() => {
+          const failed = order.policy.checks.filter((c) => !c.ok);
+          const passed = order.policy.checks.filter((c) => c.ok);
+          return (
+            <Card>
+              <CardHeader title="Rule check" description={failed.length ? `${failed.length} rule(s) held this order · ${passed.length} passed` : `All ${passed.length} rules passed`} />
+              <ul className="divide-y divide-slate-100 text-sm">
+                {failed.map((c) => (
+                  <li key={c.code + c.detail} className="flex items-start gap-2 px-5 py-2.5 text-slate-800">
+                    <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-500" aria-hidden />{c.detail}
+                  </li>
+                ))}
+              </ul>
+              {passed.length > 0 && (
+                <details className="border-t border-slate-100 px-5 py-2.5 text-sm">
+                  <summary className="cursor-pointer select-none text-slate-500 hover:text-slate-800">Show the {passed.length} rule(s) that passed</summary>
+                  <ul className="mt-2 space-y-1.5">
+                    {passed.map((c) => <li key={c.code + c.detail} className="flex items-start gap-2 text-slate-600"><CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" aria-hidden />{c.detail}</li>)}
+                  </ul>
+                </details>
+              )}
+            </Card>
+          );
+        })()}
+        <p className="text-xs text-slate-400">Created {dateTime(order.created_at)}{order.sent_at && ` · emailed ${dateTime(order.sent_at)}`} · version {order.version}</p>
       </div>
+      {(() => {
+        const l = lines.find((x) => x.id === open);
+        return (
+          <Drawer open={!!l} onClose={() => setOpen(null)} title={l ? `${l.item}: why ${qty(l.quantity, l.unit)}` : ""} subtitle={`Order #${order.number} · ${order.supplier.name}`}>
+            {l && <CalculationView calc={l.calculation} unit={l.unit} />}
+          </Drawer>
+        );
+      })()}
     </>
   );
 }

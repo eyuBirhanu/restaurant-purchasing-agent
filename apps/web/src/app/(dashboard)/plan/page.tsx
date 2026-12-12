@@ -9,10 +9,11 @@ import { PageHeader } from "@/components/layout/page-header";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { DataTable, type Column } from "@/components/ui/data-table";
-import { ErrorNote } from "@/components/ui/feedback";
+import { ErrorNote, NoticeNote } from "@/components/ui/feedback";
 import { FilterChips } from "@/components/ui/filter-chips";
 import { Stat } from "@/components/ui/stat";
 import { CalculationView } from "@/components/calculation";
+import { Drawer } from "@/components/ui/drawer";
 
 type Line = { item_id: string; item: string; unit: string; supplier: string | null; on_hand: number;
   order_quantity: number; unit_price: number; agreed_price: number; calculation: Calculation };
@@ -31,14 +32,15 @@ const COLUMNS: Column<Line>[] = [
 export default function PlanPage() {
   const { data, error, loading } = useApi<{ date: string; notes: string[]; lines: Line[] }>("/v1/plan");
   const [filter, setFilter] = useState("order");
+  const [shown, setShown] = useState<Line | null>(null);
   const toOrder = data?.lines.filter((l) => l.order_quantity > 0) ?? [];
   const rows = filter === "order" ? toOrder : data?.lines;
   return (
     <>
-      <PageHeader title="Purchasing plan" description="Live forecast and order quantities from sales history, holidays and weather. Click a row to see exactly how it was calculated. The 07:00 run turns this into orders and checks your rules." />
+      <PageHeader title="Purchasing plan" subtitle="What to buy before the next delivery, and why" description="Live forecast and order quantities from sales history, holidays and weather. Click a row to see exactly how it was calculated. The 07:00 run turns this into orders and checks your rules." />
       <div className="space-y-4">
         <ErrorNote message={error?.message} />
-        {data?.notes.map((n) => <ErrorNote key={n} message={n} />)}
+        {data?.notes.map((n) => <NoticeNote key={n} message={n} />)}
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
           <Stat label="Items to order" value={data ? `${toOrder.length} of ${data.lines.length}` : "…"} loading={!data} />
           <Stat label="Estimated cost" value={data ? etb(toOrder.reduce((s, l) => s + l.order_quantity * l.unit_price, 0)) : "…"} loading={!data} />
@@ -48,10 +50,14 @@ export default function PlanPage() {
           <DataTable rows={rows} loading={loading} columns={COLUMNS} rowId={(l) => l.item_id} pageSize={15}
             searchText={(l) => `${l.item} ${l.supplier ?? ""}`} searchPlaceholder="Search items"
             toolbar={<FilterChips options={[["order", "To order"], ["all", "All items"]]} value={filter} onChange={setFilter} />}
-            expand={(l) => <CalculationView calc={l.calculation} unit={l.unit} />}
+            onRowClick={setShown}
             empty={{ icon: ClipboardList, title: filter === "order" ? "Nothing to order" : "No items", description: filter === "order" ? "Stock covers the forecast until the next delivery." : "Add items to start planning." }} />
         </Card>
       </div>
+      <Drawer open={!!shown} onClose={() => setShown(null)} title={shown ? `${shown.item}: how much to order` : ""}
+        subtitle={shown?.supplier ? `From ${shown.supplier}` : undefined}>
+        {shown && <CalculationView calc={shown.calculation} unit={shown.unit} />}
+      </Drawer>
     </>
   );
 }

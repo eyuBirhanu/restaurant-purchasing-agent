@@ -57,7 +57,7 @@ export default function StockPage() {
 
   return (
     <>
-      <PageHeader title="Stock & counts" description="Stock is a ledger: sales, deliveries, waste and counts. A count shows what's missing, in birr." />
+      <PageHeader title="Stock & counts" subtitle="What is on the shelf, and counts that check it" description="Stock is a ledger: sales, deliveries, waste and counts. A count shows what's missing, in birr." />
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-1">
           <CardHeader title={mode === "count" ? "Quick count" : "Record waste"} description={mode === "count" ? "Count an item on the shelf" : "Spoiled or thrown away"} />

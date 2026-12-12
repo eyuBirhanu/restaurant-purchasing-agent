@@ -28,7 +28,7 @@ export default function ReportPage() {
     <>
       <PageHeader
         title="Weekly report"
-        description={data ? `${day(data.start)} to ${day(data.end)} · emailed to the owner every Monday at 07:00` : "Emailed to the owner every Monday at 07:00"}
+        subtitle={data ? `${day(data.start)} to ${day(data.end)} · emailed to the owner every Monday at 07:00` : "Emailed to the owner every Monday at 07:00"}
         actions={<Button size="sm" variant="secondary" disabled={act.busy} onClick={async () => { if (await act.run(() => api("/v1/reports/weekly/send", { method: "POST" }), "Report emailed")) setSent(true); }}>
           <Mail className="size-3.5" /> {sent ? "Sent" : "Email it to me now"}</Button>}
       />

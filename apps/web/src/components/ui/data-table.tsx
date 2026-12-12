@@ -32,6 +32,7 @@ type Props<T> = {
   toolbar?: ReactNode;
   /** Open a page when a row is clicked. */
   rowHref?: (row: T) => string;
+  onRowClick?: (row: T) => void;
   /** Show details under a row when it is clicked. */
   expand?: (row: T) => ReactNode;
   pageSize?: number;
@@ -43,7 +44,7 @@ const HIDE = { sm: "hidden sm:table-cell", md: "hidden md:table-cell" };
 
 /** The one table used across the app: search, sort, pages, loading skeleton and empty state. */
 export function DataTable<T>({
-  rows, columns, rowId, loading, searchText, searchPlaceholder = "Search…", empty, toolbar, rowHref, expand,
+  rows, columns, rowId, loading, searchText, searchPlaceholder = "Search…", empty, toolbar, rowHref, onRowClick, expand,
   pageSize = 10, initialSort, rowClassName,
 }: Props<T>) {
   const router = useRouter();
@@ -71,11 +72,12 @@ export function DataTable<T>({
   const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const current = Math.min(page, pages - 1);
   const visible = filtered.slice(current * pageSize, current * pageSize + pageSize);
-  const clickable = Boolean(rowHref || expand);
+  const clickable = Boolean(rowHref || expand || onRowClick);
   const span = columns.length + (expand ? 1 : 0);
 
   function activate(r: T, id: string, isOpen: boolean) {
-    if (expand) setOpen(isOpen ? null : id);
+    if (onRowClick) onRowClick(r);
+    else if (expand) setOpen(isOpen ? null : id);
     else if (rowHref) router.push(rowHref(r));
   }
 

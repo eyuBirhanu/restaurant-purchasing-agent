@@ -30,7 +30,7 @@ export default function SalesPage() {
 
   return (
     <>
-      <PageHeader title="Sales import" description="Upload the day's sales export from the POS at closing. Recipes turn sales into ingredients used. Importing the same file twice changes nothing: every sale has a unique ID." />
+      <PageHeader title="Sales import" subtitle="Upload sales so stock goes down with every dish sold" description="Upload the day's sales export from the POS at closing. Recipes turn sales into ingredients used. Importing the same file twice changes nothing: every sale has a unique ID." />
       <div className="grid gap-4 lg:grid-cols-3">
         <Card>
           <CardHeader title="Upload sales file" description="CSV columns: sale_id, date, item_code, quantity" />

@@ -13,13 +13,26 @@ _cache: dict[str, tuple[float, object]] = {}
 TTL_SECONDS = 6 * 60 * 60
 
 
+STALE_OK_SECONDS = 48 * 60 * 60  # if a service is down, a forecast up to 2 days old still helps
+
+
 def _cached(key: str, fetch):
     hit = _cache.get(key)
     if hit and time.time() - hit[0] < TTL_SECONDS:
         return hit[1]
-    value = fetch()
-    _cache[key] = (time.time(), value)
-    return value
+    last_error: Exception | None = None
+    for attempt in range(2):  # one quick retry: free services sometimes drop a request
+        try:
+            value = fetch()
+        except Exception as exc:  # noqa: BLE001
+            last_error = exc
+            time.sleep(0.5 * (attempt + 1))
+            continue
+        _cache[key] = (time.time(), value)
+        return value
+    if hit and time.time() - hit[0] < STALE_OK_SECONDS:
+        return hit[1]  # the last good answer
+    raise last_error  # type: ignore[misc]
 
 
 def public_holidays(country_code: str, year: int) -> dict[date, str]:
@@ -79,9 +92,9 @@ def live_signals(restaurant, start: date, end: date) -> Signals:
         for year in {start.year, end.year}:
             signals.holidays.update(public_holidays(restaurant.country_code, year))
     except Exception:
-        signals.notes.append("Holiday data unavailable; no holiday adjustment applied.")
+        signals.notes.append("Holiday calendar unreachable now; no holiday adjustment today.")
     try:
         signals.rain = rain_chance(restaurant.latitude, restaurant.longitude, restaurant.timezone)
     except Exception:
-        signals.notes.append("Weather data unavailable; no weather adjustment applied.")
+        signals.notes.append("Weather forecast unreachable right now, so no rain adjustment today.")
     return signals

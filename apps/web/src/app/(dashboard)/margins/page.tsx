@@ -79,7 +79,7 @@ export default function MarginsPage() {
 
   return (
     <>
-      <PageHeader title="Dish margins" description={'Food cost per dish from recipes and agreed prices; disputed invoice prices never count. "If quotes accepted" shows what today\'s supplier quotes would do. Open a dish to edit its recipe; use the pencil to change a menu price. Change the target in Rules & settings.'} />
+      <PageHeader title="Dish margins" subtitle="What each dish costs to make, and what you keep" description={'Food cost per dish from recipes and agreed prices; disputed invoice prices never count. "If quotes accepted" shows what today\'s supplier quotes would do. Open a dish to edit its recipe; use the pencil to change a menu price. Change the target in Rules & settings.'} />
       <ErrorNote message={error?.message} />
       {data && (
         <p className="mb-3 text-sm text-slate-600">Target food cost: <strong>{data.target_food_cost_pct}%</strong> of the menu price · {data.dishes.filter((d) => d.over_target).length} dish(es) above it</p>

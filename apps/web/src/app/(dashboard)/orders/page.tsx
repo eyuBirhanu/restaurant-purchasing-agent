@@ -38,7 +38,7 @@ export default function OrdersPage() {
   const { data, error, loading } = useApi<{ orders: Order[] }>(`/v1/orders?status=${filter}`);
   return (
     <>
-      <PageHeader title="Orders" description="Every purchase order, why it was made and who allowed it. Orders within your rules are sent automatically; the rest wait for you." />
+      <PageHeader title="Orders" subtitle="Every purchase order, from draft to delivered" description="Every purchase order, why it was made and who allowed it. Orders within your rules are sent automatically; the rest wait for you." />
       <ErrorNote message={error?.message} />
       <Card>
         <DataTable rows={data?.orders} loading={loading} columns={COLUMNS} rowId={(o) => o.id} rowHref={(o) => `/orders/${o.id}`}

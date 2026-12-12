@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { useParams, useSearchParams } from "next/navigation";
-import { ArrowLeft, BadgeCheck, Send } from "lucide-react";
+import { AlertTriangle, ArrowLeft, BadgeCheck, CheckCircle2, Maximize2, Send, ZoomIn, ZoomOut, X } from "lucide-react";
 import { api, apiBlobUrl } from "@/lib/api";
 import { useAction, useApi } from "@/lib/use-api";
 import { dateTime, etb, qty } from "@/lib/format";
@@ -24,6 +25,7 @@ export function InvoiceDetail() {
   const [image, setImage] = useState<string | null>(null);
   const [draft, setDraft] = useState<{ subject: string; body: string } | null>(null);
   const send = useAction();
+  const [zoom, setZoom] = useState<number | null>(null);
 
   useEffect(() => { apiBlobUrl(`/v1/invoices/${id}/image`).then(setImage).catch(() => setImage(null)); }, [id]);
 
@@ -55,24 +57,41 @@ export function InvoiceDetail() {
       <Link href="/invoices" className="mb-3 inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-800"><ArrowLeft className="size-3" /> Invoices</Link>
       <PageHeader
         title={`Invoice ${inv.invoice_number} · ${inv.supplier}`}
-        description={`Checked against ${inv.order ? `order #${inv.order.number}` : "an order"} and the confirmed delivery · billed ${etb(inv.invoice_total)}`}
+        subtitle={`Billed ${etb(inv.invoice_total)} · checked against ${inv.order ? `order #${inv.order.number}` : "the order"} and what arrived`}
         actions={<StatusBadge status={credit?.status === "credited" ? "credited" : inv.status} />}
       />
       <div className="space-y-4">
         {duplicate && <div className="rounded-md border border-brand-100 bg-brand-50 px-3 py-2 text-sm text-brand-800">This invoice was already checked, so the second upload was ignored. No second dispute was created.</div>}
-        {inv.disputed_total > 0 && (
-          <div className="rounded-lg border border-red-200 bg-red-50 p-4">
-            <p className="text-sm text-red-800">Potentially overbilled</p>
-            <p className="text-3xl font-semibold tracking-tight text-red-800 tabular-nums">{etb(inv.disputed_total)}</p>
-            <p className="mt-1 text-xs text-red-700">Counted as disputed until the supplier issues a credit.</p>
+        {inv.disputed_total > 0 && (credit?.status === "credited" ? (
+          <div className="flex items-center gap-4 rounded-lg border border-emerald-200 bg-emerald-50 p-4">
+            <CheckCircle2 className="size-8 shrink-0 text-emerald-600" aria-hidden />
+            <div>
+              <p className="text-sm text-emerald-800">Recovered from {inv.supplier}</p>
+              <p className="text-2xl font-semibold tracking-tight text-emerald-900 tabular-nums">{etb(inv.disputed_total)}</p>
+              <p className="text-xs text-emerald-700">The supplier issued a credit for the overbilling below.</p>
+            </div>
           </div>
-        )}
+        ) : (
+          <div className="flex items-center gap-4 rounded-lg border border-amber-200 bg-amber-50 p-4">
+            <AlertTriangle className="size-8 shrink-0 text-amber-500" aria-hidden />
+            <div>
+              <p className="text-sm text-amber-900">Overbilled: {inv.findings?.filter((f) => f.amount > 0).length} line(s) don&apos;t match</p>
+              <p className="text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">{etb(inv.disputed_total)}</p>
+              <p className="text-xs text-amber-800">{credit?.status === "sent" ? "Credit requested; waiting for the supplier." : "Disputed until the supplier issues a credit."}</p>
+            </div>
+          </div>
+        ))}
         <div className="grid gap-4 xl:grid-cols-5">
           <Card className="xl:col-span-2">
             <CardHeader title="Invoice photo" description={inv.ai ? `Read by ${inv.ai.model} · ${inv.ai.input_tokens + inv.ai.output_tokens} tokens · ${(inv.ai.ms / 1000).toFixed(1)} s` : undefined} />
             <CardBody>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              {image ? <img src={image} alt={`Invoice ${inv.invoice_number}`} className="mx-auto w-full max-w-md rounded border border-slate-200" /> : <p className="text-sm text-slate-500">Loading image…</p>}
+              {image ? (
+                <button onClick={() => setZoom(1)} className="group relative mx-auto block w-full max-w-md cursor-zoom-in" aria-label="Open the invoice photo full size">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={image} alt={`Invoice ${inv.invoice_number}`} className="w-full rounded border border-slate-200" />
+                  <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-md bg-slate-900/70 px-2 py-1 text-xs text-white opacity-80 group-hover:opacity-100"><Maximize2 className="size-3" /> Full size</span>
+                </button>
+              ) : <div className="h-80 animate-pulse rounded bg-slate-100" />}
             </CardBody>
           </Card>
           <Card className="order-first xl:order-none xl:col-span-3">
@@ -81,18 +100,18 @@ export function InvoiceDetail() {
               <THead><tr><Th>Item</Th><Th className="text-right">Ordered</Th><Th className="text-right">Received</Th><Th className="text-right">Billed</Th><Th className="text-right">Agreed</Th><Th className="text-right">Billed price</Th></tr></THead>
               <tbody>
                 {inv.findings?.map((f) => (
-                  <tr key={f.item} className={f.amount > 0 ? "bg-red-50/40" : ""}>
+                  <tr key={f.item}>
                     <Td className="min-w-40 font-medium">{f.item}
-                      {f.problems.map((p) => <p key={p} className="text-xs font-normal text-red-700">{p}</p>)}
+                      {f.problems.map((p) => <p key={p} className="text-xs font-normal text-slate-500">{p}</p>)}
                     </Td>
-                    <Td className="text-right tabular-nums">{qty(f.ordered, f.unit)}</Td>
+                    <Td className="whitespace-nowrap text-right tabular-nums">{qty(f.ordered, f.unit)}</Td>
                     <Td className={`text-right tabular-nums ${f.received < f.billed ? "font-semibold text-red-700" : ""}`}>{qty(f.received, f.unit)}</Td>
-                    <Td className="text-right tabular-nums">{qty(f.billed, f.unit)}</Td>
+                    <Td className="whitespace-nowrap text-right tabular-nums">{qty(f.billed, f.unit)}</Td>
                     <Td className="text-right tabular-nums">{etb(f.agreed_price)}</Td>
                     <Td className={`text-right tabular-nums ${f.billed_price > f.agreed_price ? "font-semibold text-red-700" : ""}`}>{etb(f.billed_price)}</Td>
                   </tr>
                 ))}
-                <tr><Td colSpan={5} className="text-right font-medium">Total disputed</Td><Td className="text-right font-semibold tabular-nums text-red-700">{etb(inv.disputed_total)}</Td></tr>
+                <tr><Td colSpan={5} className="text-right font-medium">{credit?.status === "credited" ? "Recovered" : "Total disputed"}</Td><Td className={`text-right font-semibold tabular-nums ${credit?.status === "credited" ? "text-emerald-700" : "text-slate-900"}`}>{etb(inv.disputed_total)}</Td></tr>
               </tbody>
             </Table>
             {!!inv.review_notes?.length && (
@@ -124,6 +143,25 @@ export function InvoiceDetail() {
           </Card>
         )}
       </div>
+      {zoom !== null && image && createPortal(
+        <div className="fixed inset-0 z-50 flex flex-col bg-slate-950/90 fade-in" role="dialog" aria-modal="true" aria-label="Invoice photo">
+          <div className="flex items-center justify-between bg-slate-950 px-4 py-3 text-white">
+            <span className="text-sm">Invoice {inv.invoice_number} · {inv.supplier}</span>
+            <div className="flex items-center gap-1">
+              <button onClick={() => setZoom((z) => Math.max(0.5, (z ?? 1) - 0.25))} className="rounded p-2 hover:bg-white/10" aria-label="Zoom out"><ZoomOut className="size-4" /></button>
+              <span className="w-12 text-center text-xs tabular-nums">{Math.round(zoom * 100)}%</span>
+              <button onClick={() => setZoom((z) => Math.min(4, (z ?? 1) + 0.25))} className="rounded p-2 hover:bg-white/10" aria-label="Zoom in"><ZoomIn className="size-4" /></button>
+              <button onClick={() => setZoom(null)} className="ml-2 rounded p-2 hover:bg-white/10" aria-label="Close"><X className="size-5" /></button>
+            </div>
+          </div>
+          <div className="flex-1 overflow-auto" onClick={(e) => { if (e.target === e.currentTarget) setZoom(null); }}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={image} alt={`Invoice ${inv.invoice_number}`} style={{ width: `${zoom * 100}%`, maxWidth: "none" }} className="mx-auto block min-w-[min(100%,48rem)] max-w-none p-4"
+              onClick={() => setZoom((z) => ((z ?? 1) >= 2 ? 1 : (z ?? 1) + 0.5))} />
+          </div>
+        </div>,
+        document.body,
+      )}
     </>
   );
 }

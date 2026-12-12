@@ -76,7 +76,7 @@ export default function ActivityPage() {
   const tabs = [["feed", "What happened"], ["runs", "Agent runs"], ["emails", "Emails"]] as const;
   return (
     <>
-      <PageHeader title="Activity" description="Everything the agent did, why, who allowed it, and what the AI cost. Nothing is hidden." />
+      <PageHeader title="Activity" subtitle="Everything the agent did, and every email it sent" description="Everything the agent did, why, who allowed it, and what the AI cost. Nothing is hidden." />
       <ErrorNote message={act.error} />
       <Card>
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3" id="emails">
@@ -100,7 +100,7 @@ export default function ActivityPage() {
             expand={(e) => (
               <div className="space-y-2">
                 <p className="text-xs text-slate-500">To {e.to}</p>
-                <pre className="whitespace-pre-wrap rounded-md bg-white p-3 font-sans text-xs ring-1 ring-slate-200">{e.body}</pre>
+                <EmailPreview id={e.id} />
                 {e.error && <p className="text-xs text-red-700">{e.error}</p>}
                 {e.kind === "reminder" && e.status !== "sent" && user.role === "manager" && (
                   <Button size="sm" disabled={act.busy} onClick={() => sendReminder(e.id)}><Send className="size-3.5" /> Approve and send reminder</Button>
@@ -112,4 +112,12 @@ export default function ActivityPage() {
       </Card>
     </>
   );
+}
+
+
+/** The email exactly as it was sent, in a sandboxed frame (no scripts, links open nothing here). */
+function EmailPreview({ id }: { id: string }) {
+  const { data, loading } = useApi<{ html: string }>(`/v1/emails/${id}/html`);
+  if (loading || !data) return <div className="h-64 animate-pulse rounded-md bg-slate-100" />;
+  return <iframe title="Email as sent" sandbox="" srcDoc={data.html} className="h-[28rem] w-full rounded-md bg-white ring-1 ring-slate-200" />;
 }

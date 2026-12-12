@@ -66,7 +66,7 @@ export function SettingsView() {
 
   return (
     <>
-      <PageHeader title="Rules & settings" description="Inside your rules the agent acts alone. Outside them it stops, asks and says why." />
+      <PageHeader title="Rules & settings" subtitle="The limits the agent works within" description="Inside your rules the agent acts alone. Outside them it stops, asks and says why." />
       <div className="space-y-4">
         {params.get("google") === "connected" && <div className="rounded-md bg-green-50 px-3 py-2 text-sm text-green-800">Google connected. The agent can now email suppliers and add deliveries to your calendar.</div>}
         {params.get("google") === "failed" && <ErrorNote message="Google connection failed. Please try again and allow all requested permissions." />}

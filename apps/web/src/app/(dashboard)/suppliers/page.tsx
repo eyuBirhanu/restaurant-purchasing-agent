@@ -24,7 +24,7 @@ export default function SuppliersPage() {
   const [adding, setAdding] = useState(false);
   return (
     <>
-      <PageHeader title="Suppliers" description="Agreed prices are what the invoice check compares against. Quoted prices above them are flagged. Click the pencil to change an agreed price."
+      <PageHeader title="Suppliers" subtitle="Who you buy from, and the prices you agreed" description="Agreed prices are what the invoice check compares against. Quoted prices above them are flagged. Click the pencil to change an agreed price."
         actions={user.role === "manager" && !adding && <Button onClick={() => setAdding(true)}><Plus className="size-4" /> Add supplier</Button>} />
       <ErrorNote message={error?.message} />
       {adding && <AddSupplier onClose={() => setAdding(false)} />}

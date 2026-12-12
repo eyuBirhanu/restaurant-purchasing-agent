@@ -25,7 +25,7 @@ export default function InvoicesPage() {
   const { data, error, loading } = useApi<{ invoices: Invoice[] }>("/v1/invoices");
   return (
     <>
-      <PageHeader title="Invoices" description="Each invoice is compared with what was ordered and what actually arrived. Differences become a credit request you approve." />
+      <PageHeader title="Invoices" subtitle="Supplier bills checked against what you ordered and received" description="Each invoice is compared with what was ordered and what actually arrived. Differences become a credit request you approve." />
       <ErrorNote message={error?.message} />
       <Card>
         <DataTable rows={data?.invoices} loading={loading} columns={COLUMNS} rowId={(i) => i.id} rowHref={(i) => `/invoices/${i.id}`}

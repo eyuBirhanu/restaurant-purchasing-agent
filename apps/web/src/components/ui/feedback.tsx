@@ -1,4 +1,4 @@
-import { AlertTriangle, Loader2 } from "lucide-react";
+import { AlertTriangle, Info, Loader2 } from "lucide-react";
 import { Skeleton } from "./skeleton";
 
 export function ErrorNote({ message }: { message: string | null | undefined }) {
@@ -21,4 +21,15 @@ export function LoadingRows({ rows = 4 }: { rows?: number }) {
 
 export function Spinner() {
   return <Loader2 className="size-4 animate-spin" aria-hidden />;
+}
+
+/** A calm notice: something is degraded but the work continues (e.g. weather unavailable). */
+export function NoticeNote({ message }: { message: string | null | undefined }) {
+  if (!message) return null;
+  return (
+    <div role="status" className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+      <Info className="mt-0.5 size-4 shrink-0" aria-hidden />
+      <span>{message}</span>
+    </div>
+  );
 }

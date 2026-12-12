@@ -85,7 +85,9 @@ def morning_run(
     sent, held, failed = [], [], []
     for supplier_id, lines in forecast.plan_by_supplier(plan).items():
         supplier = db.get(Supplier, supplier_id)
-        names = ", ".join(f"{p.item.name} {p.order_quantity:f} {p.item.unit}" for p in lines)
+        names = ", ".join(
+            f"{p.item.name} {p.order_quantity.normalize():f} {p.item.unit}" for p in lines
+        )
         order = orders.create_draft(
             db,
             restaurant,

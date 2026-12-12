@@ -45,7 +45,7 @@ export default function TodayPage() {
     <>
       <PageHeader
         title="Today"
-        description={data ? `${day(data.date)} · what the agent did and what needs you` : "What the agent did and what needs you"}
+        subtitle={data ? `${day(data.date)} · what the agent did and what needs you` : "What the agent did and what needs you"}
         actions={isManager && (
           <>
             <Button variant="secondary" size="sm" disabled={action.busy} onClick={() => trigger("/v1/agent/run-followup")}>
