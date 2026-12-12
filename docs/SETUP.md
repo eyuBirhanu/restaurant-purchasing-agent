@@ -2,10 +2,12 @@
 
 Follow the steps in order. Every service here is on a free plan; **stop if any page asks for a credit card.**
 
+In this guide `app.example.com` and `api.example.com` stand for your own web and API addresses; replace them with yours (or use the `*.vercel.app` and `*.onrender.com` addresses the platforms give you).
+
 | What | Where it ends up |
 |---|---|
-| Web app | `https://brain3.eyubirhanu.site` (Vercel) |
-| Backend API | `https://api.brain3.eyubirhanu.site` (Render) |
+| Web app | `https://app.example.com` (Vercel) |
+| Backend API | `https://api.example.com` (Render) |
 | Database | Neon |
 | Scheduled runs and keep-alive | GitHub Actions |
 
@@ -55,7 +57,7 @@ Put each value in `apps/api/.env`. Never commit it.
    3. Under **OAuth consent screen**, choose External and Testing, and add your own Gmail address as a test user.
    4. Under **Credentials → Create credentials → OAuth client ID → Web application**, add both redirect URIs:
       - `http://localhost:8000/v1/google/callback`
-      - `https://api.brain3.eyubirhanu.site/v1/google/callback`
+      - `https://api.example.com/v1/google/callback`
    5. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
    6. In Testing mode, Google's sign-in tokens expire after 7 days. Reconnect from **Settings → Google** before the demo and again before submitting.
 3. **Neon:** sign up at https://neon.com and create a project. Copy the connection string and change its start to `postgresql+psycopg://`. That's `DATABASE_URL`.
@@ -86,19 +88,12 @@ git push -u origin main
 
 1. Sign up at https://vercel.com with GitHub, choose **Add New → Project**, and select the repository.
 2. Set **Root Directory** to `apps/web`.
-3. Add the environment variable `NEXT_PUBLIC_API_URL=https://api.brain3.eyubirhanu.site`.
+3. Add the environment variable `NEXT_PUBLIC_API_URL=https://api.example.com`.
 4. Deploy.
 
-## 6. Domains
+## 6. Domains (optional)
 
-At the DNS provider for `eyubirhanu.site`:
-
-| Name | Type | Value |
-|---|---|---|
-| `brain3` | CNAME | the value Vercel shows in **Project → Settings → Domains** after you add `brain3.eyubirhanu.site` |
-| `api.brain3` | CNAME | the value Render shows in **Service → Settings → Custom Domains** after you add `api.brain3.eyubirhanu.site` |
-
-Both platforms issue HTTPS certificates automatically once DNS resolves. That can take from a few minutes to an hour.
+To use your own domain, add it in **Vercel → Project → Settings → Domains** and **Render → Service → Settings → Custom Domains**, then create the CNAME records each platform shows at your DNS provider. Both issue HTTPS certificates automatically once DNS resolves (minutes to an hour). Then update `WEB_ORIGIN`, `PUBLIC_WEB_URL` and `GOOGLE_REDIRECT_URI` in `render.yaml` to your addresses.
 
 ## 7. Scheduled runs and keep-alive (GitHub Actions)
 
@@ -106,27 +101,27 @@ In the repository, go to **Settings → Secrets and variables → Actions** and 
 
 | Secret | Value |
 |---|---|
-| `API_URL` | `https://api.brain3.eyubirhanu.site` |
-| `WEB_URL` | `https://brain3.eyubirhanu.site` |
+| `API_URL` | `https://api.example.com` |
+| `WEB_URL` | `https://app.example.com` |
 | `CRON_SECRET` | the same value as on Render |
 
 | Workflow | When | What it does |
 |---|---|---|
 | `morning-check.yml` | 04:00 UTC (07:00 Addis Ababa) | Drafts orders and emails the summary |
-| `delivery-followup.yml` | 12:00 UTC (15:00 Addis Ababa) | Reads replies and chases late deliveries |
-| `keep-alive.yml` | every 5 minutes | Pings `/health` so the free server doesn't sleep while Brain³ reviews |
+| `delivery-followup.yml` | 12:00 UTC (15:00 Addis Ababa) | Finds late deliveries and drafts reminders for approval |
+| `keep-alive.yml` | every 5 minutes | Pings `/health` so the free server doesn't sleep while someone is testing it |
 | `ci.yml` | every push | Lint, type-check, tests, build |
 
 **Notes on scheduling**
 - **Why every 5 minutes and not every minute:** 5 minutes is GitHub's shortest allowed schedule. Render sleeps after 15 minutes without traffic, so 5-minute pings keep it awake even when GitHub runs late.
-- **Hours budget:** Render's 750 free hours a month are shared by every free service in the workspace, and running out suspends all of them until next month. One service kept awake all month uses about 744. So `keep-alive.yml` stays off until submission day: turn it on then (**Actions → Keep-alive → Enable workflow**), and off again after the review.
+- **Hours budget:** Render's 750 free hours a month are shared by every free service in the workspace, and running out suspends all of them until next month. One service kept awake all month uses about 744. So keep `keep-alive.yml` off normally: turn it on only while people are testing the app (**Actions → Keep-alive → Enable workflow**), and off again afterwards.
 - **Retries:** scheduled runs retry for up to about 2.5 minutes while the server wakes, and are safe to run twice.
 - **Test a run by hand:** in **Actions**, pick a workflow and choose **Run workflow**.
 
 ## 8. Final check before sending
 
-- [ ] `https://api.brain3.eyubirhanu.site/health` returns `ok`
-- [ ] `https://brain3.eyubirhanu.site` loads on desktop and phone
+- [ ] `https://api.example.com/health` returns `ok`
+- [ ] `https://app.example.com` loads on desktop and phone
 - [ ] A manual run of **Morning check** emails the summary
 - [ ] The approve link opens the confirm page, and confirming sends the order email
 - [ ] The Google connection was refreshed less than 7 days ago

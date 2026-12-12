@@ -24,12 +24,12 @@ restaurant-purchasing-agent/
 
 | Part | Host | Address |
 |---|---|---|
-| Web app | Vercel (Hobby) | `https://brain3.eyubirhanu.site` |
-| Backend API | Render (Free web service) | `https://api.brain3.eyubirhanu.site` |
+| Web app | Vercel (Hobby) | your web domain (the live demo link is in the README) |
+| Backend API | Render (Free web service) | your API domain |
 | Database | Neon (Free) | private connection string |
 | Scheduler | GitHub Actions | calls the backend's `/cron/*` routes |
 
-Both domains are CNAME records at the DNS provider for `eyubirhanu.site`. Vercel and Render both issue HTTPS certificates automatically.
+Custom domains are CNAME records at your DNS provider; Vercel and Render both issue HTTPS certificates automatically.
 
 ## Backend: `apps/api`
 
