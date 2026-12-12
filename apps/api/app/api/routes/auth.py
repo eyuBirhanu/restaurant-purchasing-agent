@@ -1,4 +1,7 @@
-from fastapi import APIRouter, Depends
+import time
+from collections import defaultdict
+
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 from sqlalchemy import func, select
@@ -24,10 +27,30 @@ def _user_out(user: User) -> dict:
     return {"id": user.id, "email": user.email, "name": user.name, "role": user.role}
 
 
+# Per email 5; per address 30, because behind a proxy many people can share one address.
+LIMITS = {"email": 5, "ip": 30}
+WINDOW_SECONDS = 15 * 60
+_failures: dict[str, list[float]] = defaultdict(list)
+
+
+def _recent(key: str) -> list[float]:
+    cutoff = time.monotonic() - WINDOW_SECONDS
+    _failures[key] = [t for t in _failures[key] if t > cutoff]
+    return _failures[key]
+
+
 @router.post("/auth/login")
-def login(body: LoginBody, db: Session = Depends(get_db)):
-    user = db.scalar(select(User).where(func.lower(User.email) == body.email.strip().lower()))
+def login(body: LoginBody, request: Request, db: Session = Depends(get_db)):
+    email = body.email.strip().lower()
+    keys = (f"email:{email}", f"ip:{request.client.host if request.client else '?'}")
+    if any(len(_recent(k)) >= LIMITS[k.split(":", 1)[0]] for k in keys):
+        raise AppError(
+            429, "too_many_attempts", "Too many wrong passwords. Try again in 15 minutes."
+        )
+    user = db.scalar(select(User).where(func.lower(User.email) == email))
     if not user or not verify_password(body.password, user.password_hash):
+        for k in keys:
+            _failures[k].append(time.monotonic())
         raise AppError(401, "bad_login", "Wrong email or password.")
     return {"token": issue_token(user), "user": _user_out(user)}
 

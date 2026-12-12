@@ -698,3 +698,46 @@ def test_one_restaurant_failing_does_not_stop_the_morning_run(db, client, monkey
     monkeypatch.setattr(runs, "morning_run", boom)
     res = client.post("/cron/morning-check", headers={"X-Cron-Secret": "cron-test"})
     assert res.status_code == 200 and res.json()["runs"][0]["error"] == "RuntimeError"
+
+
+# ----- Phase 5: security and privacy -----
+
+
+def test_staff_cannot_read_manager_chats_or_emails(db, client, monkeypatch):
+    from tests.test_agent import _script
+
+    _script(monkeypatch, [], "Secret margins answer.")
+    h = login(client)
+    client.post("/v1/agent/chat", json={"message": "what are my margins?"}, headers=h)
+    staff = login(client, "kitchen@demo-bistro.test")
+    runs_seen = client.get("/v1/agent/runs", headers=staff).json()["runs"]
+    assert all(r.get("trigger") != "chat" for r in runs_seen)
+    assert client.get("/v1/emails", headers=staff).status_code == 403
+
+
+def test_staff_cannot_cancel_a_manager_card(db, client, monkeypatch):
+    from tests.test_agent import _script
+
+    _morning(db)
+    db.commit()
+    held = _held(db)
+    _script(
+        monkeypatch,
+        [("propose_order_decision", {"order_number": held.number, "mode": "once"})],
+        "Confirm below.",
+    )
+    h = login(client)
+    card = client.post("/v1/agent/chat", json={"message": "approve"}, headers=h).json()
+    aid = card["actions"][0]["id"]
+    staff = login(client, "kitchen@demo-bistro.test")
+    assert client.post(f"/v1/agent/actions/{aid}/cancel", headers=staff).status_code == 403
+
+
+def test_too_many_wrong_passwords_wait(client):
+    from app.api.routes import auth
+
+    auth._failures.clear()
+    body = {"email": "manager@demo-bistro.test", "password": "wrong"}
+    codes = [client.post("/v1/auth/login", json=body).status_code for _ in range(6)]
+    auth._failures.clear()
+    assert codes == [401] * 5 + [429]

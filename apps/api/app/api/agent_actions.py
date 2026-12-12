@@ -1,6 +1,7 @@
 """Runs an action the agent proposed, after a person confirms it. Each action calls the same
 route function the screens use, so the same roles, rules and permission checks apply."""
 
+import logging
 from datetime import timedelta
 from decimal import Decimal
 
@@ -22,6 +23,8 @@ from app.services.common import local_today, money, qty
 from app.services.forecast import PlanLine
 from app.services.google import now
 
+logger = logging.getLogger(__name__)
+
 
 def confirm(db: Session, ctx: Current, action: AgentAction) -> AgentAction:
     if action.restaurant_id != ctx.restaurant.id:
@@ -41,6 +44,11 @@ def confirm(db: Session, ctx: Current, action: AgentAction) -> AgentAction:
         db.rollback()
         action = db.get(AgentAction, action.id)
         action.status, action.result = "failed", exc.message
+    except Exception:  # noqa: BLE001 - nothing half-done is kept; the card says it failed
+        logger.exception("confirming action %s failed", action.id)
+        db.rollback()
+        action = db.get(AgentAction, action.id)
+        action.status, action.result = "failed", "Something went wrong. Nothing was changed."
     action.decided_by, action.decided_at = ctx.user.email, now()
     db.commit()
     return action
@@ -51,6 +59,8 @@ def cancel(db: Session, ctx: Current, action: AgentAction) -> AgentAction:
         raise AppError(404, "not_found", "Action not found.")
     if action.status != "pending":
         raise AppError(409, "already_decided", f"This action is already {action.status}.")
+    if action.manager_only and ctx.user.role != "manager":
+        raise AppError(403, "forbidden", "Only the owner or manager can cancel this.")
     action.status, action.decided_by, action.decided_at = "cancelled", ctx.user.email, now()
     db.commit()
     return action
@@ -96,6 +106,10 @@ def _run(db: Session, ctx: Current, a: AgentAction) -> str:
                     ItemSupplier.item_id == item.id, ItemSupplier.supplier_id == sup.id
                 )
             )
+            if price is None:
+                raise AppError(
+                    422, "no_price", f"{sup.name} doesn't sell {item.name}. Nothing was ordered."
+                )
             q = qty(p["quantity"])
             line = PlanLine(
                 item=item,

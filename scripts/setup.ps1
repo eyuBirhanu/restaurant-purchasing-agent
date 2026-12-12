@@ -12,7 +12,7 @@ if (-not (Test-Path .env)) {
     -replace '^DEMO_PASSWORD=.*', "DEMO_PASSWORD=$(New-Secret)" | Set-Content -Encoding utf8 .env
   Write-Host "Created apps/api/.env (SQLite). Add GEMINI_API_KEY for the AI features."
 }
-.\.venv\Scripts\python -m scripts.seed --reset
+.\.venv\Scripts\python -m scripts.seed
 Set-Location ..\web
 npm ci --silent
 if (-not (Test-Path .env.local)) { Copy-Item .env.example .env.local }

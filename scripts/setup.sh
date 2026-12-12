@@ -13,7 +13,7 @@ if [ ! -f .env ]; then
   rm -f .env.bak
   echo "Created apps/api/.env (SQLite). Add GEMINI_API_KEY for the AI features."
 fi
-.venv/bin/python -m scripts.seed --reset
+.venv/bin/python -m scripts.seed
 cd ../web
 npm ci --silent
 [ -f .env.local ] || cp .env.example .env.local

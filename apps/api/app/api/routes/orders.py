@@ -193,7 +193,7 @@ async def upload_invoice(
     db: Session = Depends(get_db),
 ):
     order = _order(db, ctx, order_id)
-    image = await file.read()
+    image = await file.read(invoices.MAX_IMAGE_BYTES + 1)  # enough to know it's too large
     invoice, duplicate = invoices.check_invoice(
         db, ctx.restaurant, order, image, file.content_type or "", ctx.user.email
     )

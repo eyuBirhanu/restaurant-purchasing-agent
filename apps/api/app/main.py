@@ -1,5 +1,6 @@
 """FastAPI application: middleware, error handling and routers."""
 
+import logging
 import time
 import uuid
 
@@ -11,6 +12,9 @@ from app.core.config import get_settings
 from app.core.errors import register_error_handlers
 
 settings = get_settings()
+if settings.is_production and settings.approval_link_secret == "dev-only-change-me":
+    # Approval links would be signed with a public key. Set APPROVAL_LINK_SECRET.
+    logging.getLogger(__name__).critical("APPROVAL_LINK_SECRET is not set in production.")
 
 app = FastAPI(
     title="Restaurant Purchasing Agent API",

@@ -58,7 +58,8 @@ export default function ActivityPage() {
   const [tab, setTab] = useState("feed");
   const feed = useApi<{ activity: Activity[] }>("/v1/activity?limit=200");
   const runs = useApi<{ runs: Run[]; tokens_24h: number }>("/v1/agent/runs");
-  const emails = useApi<{ emails: Email[] }>("/v1/emails");
+  const isManager = user?.role === "manager";
+  const emails = useApi<{ emails: Email[] }>(isManager ? "/v1/emails" : null);
   const act = useAction();
 
   async function sendReminder(id: string) {
@@ -73,7 +74,9 @@ export default function ActivityPage() {
     { id: "status", header: "Status", sort: (e) => e.status, cell: (e) => <StatusBadge status={e.status} /> },
   ];
 
-  const tabs = [["feed", "What happened"], ["runs", "Agent runs"], ["emails", "Emails"]] as const;
+  const tabs = isManager
+    ? ([["feed", "What happened"], ["runs", "Agent runs"], ["emails", "Emails"]] as const)
+    : ([["feed", "What happened"], ["runs", "Agent runs"]] as const);
   return (
     <>
       <PageHeader title="Activity" subtitle="Everything the agent did, and every email it sent" description="Everything the agent did, why, who allowed it, and what the AI cost. Nothing is hidden." />

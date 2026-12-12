@@ -422,12 +422,11 @@ def cancel_action(action_id: str, ctx: Current = Depends(current), db: Session =
 
 @router.get("/agent/runs", tags=["agent"])
 def list_runs(ctx: Current = Depends(current), db: Session = Depends(get_db)):
-    rows = db.scalars(
-        select(AgentRun)
-        .where(AgentRun.restaurant_id == ctx.restaurant.id)
-        .order_by(AgentRun.created_at.desc())
-        .limit(200)
-    )
+    q = select(AgentRun).where(AgentRun.restaurant_id == ctx.restaurant.id)
+    if ctx.user.role != "manager":  # staff: scheduled runs and their own chats only
+        own = select(AgentConversation.id).where(AgentConversation.user_id == ctx.user.id)
+        q = q.where((AgentRun.trigger != "chat") | AgentRun.conversation_id.in_(own))
+    rows = db.scalars(q.order_by(AgentRun.created_at.desc()).limit(200))
     return {
         "runs": [_run(r) for r in rows],
         "tokens_24h": agent.tokens_used_today(db, ctx.restaurant.id),
@@ -474,7 +473,7 @@ def activity(limit: int = 60, ctx: Current = Depends(current), db: Session = Dep
 
 # ----- emails (reminders wait for approval) -----
 @router.get("/emails", tags=["emails"])
-def emails(ctx: Current = Depends(current), db: Session = Depends(get_db)):
+def emails(ctx: Current = Depends(manager), db: Session = Depends(get_db)):
     rows = db.scalars(
         select(OutboundEmail)
         .where(OutboundEmail.restaurant_id == ctx.restaurant.id)
@@ -488,7 +487,7 @@ SENDABLE = ("reminder", "shortage")  # drafts the agent writes that a manager ap
 
 
 @router.get("/emails/{email_id}/html", tags=["emails"])
-def email_html_view(email_id: str, ctx: Current = Depends(current), db: Session = Depends(get_db)):
+def email_html_view(email_id: str, ctx: Current = Depends(manager), db: Session = Depends(get_db)):
     """The email as the recipient sees it (the same template the mailer sends)."""
     from app.services import email_html
 
