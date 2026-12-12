@@ -43,9 +43,16 @@ def _recent(key: str) -> list[float]:
 def login(body: LoginBody, request: Request, db: Session = Depends(get_db)):
     email = body.email.strip().lower()
     keys = (f"email:{email}", f"ip:{request.client.host if request.client else '?'}")
-    if any(len(_recent(k)) >= LIMITS[k.split(":", 1)[0]] for k in keys):
+    locked = [k for k in keys if len(_recent(k)) >= LIMITS[k.split(":", 1)[0]]]
+    if locked:
+        # unlocks when the oldest counted failure is 15 minutes old
+        wait = max(_recent(k)[0] + WINDOW_SECONDS - time.monotonic() for k in locked)
+        minutes = max(1, round(wait / 60))
         raise AppError(
-            429, "too_many_attempts", "Too many wrong passwords. Try again in 15 minutes."
+            429,
+            "too_many_attempts",
+            f"Sign-in is locked after too many wrong passwords. Please try again in "
+            f"{minutes} minute{'s' if minutes != 1 else ''}.",
         )
     user = db.scalar(select(User).where(func.lower(User.email) == email))
     if not user or not verify_password(body.password, user.password_hash):
