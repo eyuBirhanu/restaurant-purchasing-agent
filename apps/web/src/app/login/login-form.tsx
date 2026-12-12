@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Bot } from "lucide-react";
-import { api, API_URL, session } from "@/lib/api";
+import { api, session } from "@/lib/api";
 import { useAction } from "@/lib/use-api";
 import { Button } from "@/components/ui/button";
 import { ErrorNote } from "@/components/ui/feedback";
@@ -78,13 +78,6 @@ export function LoginForm() {
             <ErrorNote message={error} />
             <Button type="submit" disabled={busy} className="w-full">{busy ? "Signing in…" : "Sign in"}</Button>
           </form>
-          <div className="my-4 flex items-center gap-3 text-xs text-slate-400">
-            <div className="h-px flex-1 bg-slate-200" /> or <div className="h-px flex-1 bg-slate-200" />
-          </div>
-          <a href={`${API_URL}/v1/auth/google/start`}
-            className="flex h-9 w-full items-center justify-center rounded-md text-sm font-medium text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50">
-            Sign in with Google (owner)
-          </a>
         </div>
         <div className="mt-4 rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
           <p className="text-xs font-semibold text-slate-700">Demo accounts</p>
