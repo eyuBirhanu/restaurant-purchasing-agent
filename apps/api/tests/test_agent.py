@@ -102,6 +102,15 @@ def _script(monkeypatch, *turns):
     monkeypatch.setattr(agent.types, "Content", lambda **kw: SimpleNamespace(**kw))
     monkeypatch.setattr(agent.types.Part, "from_function_response", staticmethod(lambda **kw: kw))
 
+    def stream(contents, config, on_text):
+        result = gemini.generate(contents, config)
+        if result.response.text:
+            for word in result.response.text.split(" "):
+                on_text(word + " ")
+        return result
+
+    monkeypatch.setattr(gemini, "generate_stream", stream)
+
 
 def test_count_in_chat_is_a_real_count_with_a_gap(db, monkeypatch):
     _script(
@@ -170,6 +179,38 @@ def test_rule_change_and_extra_order_through_confirm(db, client, monkeypatch, fa
     assert db.scalar(select(PurchaseOrder).where(PurchaseOrder.reason.like("%chat%"))) is not None
 
 
+def test_add_supplier_through_chat(db, client, monkeypatch):
+    _script(
+        monkeypatch,
+        [
+            (
+                "propose_supplier_add",
+                {
+                    "name": "Ayele Abebe Vegetable Store",
+                    "email": "ayele@example.com",
+                    "delivery_days": 1,
+                    "items": [{"item_name": "tomatoes", "price": 85}],
+                },
+            )
+        ],
+        "Please confirm below.",
+    )
+    h = login(client)
+    res = client.post("/v1/agent/chat", json={"message": "x"}, headers=h).json()
+    [a] = res["actions"]
+    assert "Tomatoes: ETB 85.00" in " ".join(a["details"])
+    out = client.post(f"/v1/agent/actions/{a['id']}/confirm", headers=h).json()
+    assert out["status"] == "done", out
+    sups = client.get("/v1/suppliers", headers=h).json()["suppliers"]
+    new = next(x for x in sups if x["name"] == "Ayele Abebe Vegetable Store")
+    assert new["prices"][0]["agreed"] == 85 and new["approved"]
+    # the same name twice is refused, on the screen too
+    again = client.post(
+        "/v1/suppliers", json={"name": "ayele abebe vegetable store", "email": "a@b.co"}, headers=h
+    )
+    assert again.status_code == 409
+
+
 def test_invalid_proposal_is_refused_with_a_reason(db, monkeypatch):
     _script(
         monkeypatch,
@@ -199,13 +240,14 @@ def test_conversation_is_saved_remembered_and_private(db, client, monkeypatch):
 
     monkeypatch.setattr(gemini, "generate", fake)
     monkeypatch.setattr(agent.types, "Content", lambda **kw: SimpleNamespace(**kw))
+    monkeypatch.setattr(agent, "title_for", lambda message, reply: "Chicken stock")
     h = login(client)
     first = client.post("/v1/agent/chat", json={"message": "How much chicken?"}, headers=h).json()
     cid = first["conversation_id"]
     client.post("/v1/agent/chat", json={"message": "and beef?", "conversation_id": cid}, headers=h)
     assert seen == [1, 3]  # the second turn sees the first question and answer
     listed = client.get("/v1/agent/conversations", headers=h).json()["conversations"]
-    assert [c["title"] for c in listed] == ["How much chicken?"]
+    assert [c["title"] for c in listed] == ["Chicken stock"]  # a short title, not the question
     msgs = client.get(f"/v1/agent/conversations/{cid}", headers=h).json()["messages"]
     assert [m["role"] for m in msgs] == ["user", "agent", "user", "agent"]
     staff = login(client, "kitchen@demo-bistro.test")
@@ -226,3 +268,4 @@ def test_stream_sends_live_steps_then_the_result(db, client, monkeypatch):
     kinds = [e["type"] for e in events]
     assert kinds[0] == "thinking" and "step" in kinds and "step_done" in kinds
     assert kinds[-1] == "done" and events[-1]["result"]["reply"] == "We have 30 kg."
+    assert "".join(e["text"] for e in events if e["type"] == "delta").strip() == "We have 30 kg."

@@ -3,6 +3,7 @@
 person confirms; app/api/agent_actions.py then runs the same checked code as the screens."""
 
 import difflib
+import re
 from decimal import Decimal, InvalidOperation
 
 from sqlalchemy import select
@@ -285,6 +286,53 @@ class Proposals:
             "/settings",
         )
 
+    def supplier_add(
+        self,
+        name: str,
+        email: str,
+        delivery_days=1,
+        items: list | None = None,
+        approved: bool = True,
+    ) -> AgentAction:
+        name, email = " ".join(str(name).split()), str(email).strip().lower()
+        if name.islower():
+            name = name.title()
+        if len(name) < 2:
+            raise Invalid("What is the supplier's name?")
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+            raise Invalid("I need the supplier's email address to send them orders.")
+        rows = self.db.scalars(select(Supplier).where(Supplier.restaurant_id == self.r.id))
+        if any(x.name.lower() == name.lower() for x in rows):
+            raise Invalid(f"{name} is already a supplier.")
+        days = int(_num(delivery_days, "Delivery days"))
+        prices, lines = [], []
+        for entry in items or []:
+            it = self.item(str(entry.get("item_name", "")))
+            price = _num(entry.get("price"), f"The price of {it.name}")
+            if price <= 0:
+                raise Invalid(f"The price of {it.name} must be above 0.")
+            prices.append({"item_id": it.id, "price": float(price)})
+            lines.append(f"{it.name}: ETB {price:,.2f} per {it.unit}")
+        return self._make(
+            "supplier_add",
+            {
+                "name": name,
+                "email": email,
+                "lead_time_days": days,
+                "approved": bool(approved),
+                "prices": prices,
+            },
+            f"Add the supplier {name}",
+            [
+                f"Email: {email} · delivers in {days} day(s)",
+                *(lines or ["No item prices yet: add them on the Suppliers page."]),
+                "Approved for automatic orders."
+                if approved
+                else "Not approved yet: orders to them will ask you first.",
+            ],
+            "/suppliers",
+        )
+
     def recipe_change(self, dish_name: str, item_name: str, quantity_per_portion) -> AgentAction:
         d, it = self.dish(dish_name), self.item(item_name)
         q = qty(_num(quantity_per_portion, "Quantity"))
@@ -409,7 +457,7 @@ class Proposals:
                 "Orders within your rules are emailed to suppliers; the rest wait for you.",
                 "You get the summary email.",
             ],
-            "/",
+            "/orders",
         )
 
 

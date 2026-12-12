@@ -188,6 +188,7 @@ def revoke(grant_id: str, ctx: Current = Depends(manager), db: Session = Depends
 class ChatBody(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
     conversation_id: str | None = None
+    page: str | None = Field(default=None, max_length=200)  # the screen the person is on
 
 
 def _run(r: AgentRun) -> dict:
@@ -238,6 +239,38 @@ def _history(db: Session, conv) -> list[dict]:
     return out
 
 
+PAGES = {
+    "/": "Today (what needs a decision)",
+    "/plan": "Purchasing plan",
+    "/orders": "Orders list",
+    "/suppliers": "Suppliers and prices",
+    "/invoices": "Invoices list",
+    "/stock": "Stock & counts",
+    "/sales": "Sales import and recipes",
+    "/margins": "Dish margins",
+    "/report": "Weekly report",
+    "/activity": "Activity",
+    "/settings": "Rules & settings",
+}
+
+
+def _page(db: Session, ctx: Current, path: str | None) -> str:
+    """Describe the screen in words, with the record it shows, so "approve this" works."""
+    if not path:
+        return ""
+    parts = path.split("?")[0].rstrip("/").split("/")
+    if len(parts) == 3 and parts[1] == "orders":
+        o = db.get(PurchaseOrder, parts[2])
+        if o and o.restaurant_id == ctx.restaurant.id:
+            sup = db.get(Supplier, o.supplier_id).name
+            return f"order #{o.number} to {sup} ({o.status.replace('_', ' ')})"
+    if len(parts) == 3 and parts[1] == "invoices":
+        inv = db.get(Invoice, parts[2])
+        if inv and inv.restaurant_id == ctx.restaurant.id:
+            return f"invoice {inv.invoice_number} ({inv.status})"
+    return PAGES.get("/" + (parts[1] if len(parts) > 1 else ""), "the app")
+
+
 def _turn(db: Session, ctx: Current, body: ChatBody, on_step=None) -> dict:
     from app.services.actions import describe
 
@@ -253,8 +286,11 @@ def _turn(db: Session, ctx: Current, body: ChatBody, on_step=None) -> dict:
         user_name=ctx.user.name,
         conversation_id=conv.id,
         on_step=on_step,
+        page=_page(db, ctx, body.page),
     )
     conv = db.merge(conv)
+    if not body.conversation_id and run.status == "ok":  # first answer: give the chat a title
+        conv.title = agent.title_for(body.message, run.reply_text or "")
     conv.updated_at = now()
     db.commit()
     changed = any(

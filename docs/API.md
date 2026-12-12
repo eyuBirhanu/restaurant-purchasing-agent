@@ -44,3 +44,8 @@ All `/v1` routes need `Authorization: Bearer <token>` from `POST /v1/auth/login`
 | GET · DELETE | `/v1/agent/conversations` · `/{id}` | Saved chats per person; deleting keeps the runs in the audit trail |
 | GET | `/v1/search?q=` | Items, orders (by number or supplier), suppliers, invoices and dishes; staff see items and orders |
 | GET | `/health` | Server and database status |
+
+## Added in this version
+
+- `POST /v1/suppliers`: add a supplier (manager): name, email, delivery days, approved, item prices.
+- `POST /v1/agent/chat/stream`: also sends `delta` events with the answer's words as Gemini writes them; the request may include `page` (the screen the person is on).

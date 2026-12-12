@@ -19,6 +19,7 @@ const VERBS: Record<string, (a: Record<string, unknown>) => string> = {
   propose_extra_order: (a) => `Prepared an order for ${a.item_name}`,
   propose_rule_change: () => "Prepared a rule change",
   propose_supplier_approval: (a) => `Prepared a change for ${a.supplier_name}`,
+  propose_supplier_add: (a) => `Prepared adding ${a.name} as a supplier`,
   propose_recipe_change: (a) => `Prepared a ${a.dish_name} recipe change`,
   propose_item_change: (a) => `Prepared a ${a.item_name} settings change`,
   propose_price_change: (a) => `Prepared a ${a.item_name} price change`,

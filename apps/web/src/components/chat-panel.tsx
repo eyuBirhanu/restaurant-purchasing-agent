@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUp, Bot, Check, CircleAlert, History, Maximize2, MessageSquare, Minimize2, Plus, Trash2, X } from "lucide-react";
 import { api, apiStream, ApiRequestError } from "@/lib/api";
@@ -15,7 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
 import { useMe } from "@/components/auth";
 
-type Msg = { role: "user" | "agent"; text: string; run?: Run; actions?: AgentAction[]; fresh?: boolean };
+type Msg = { role: "user" | "agent"; text: string; run?: Run; actions?: AgentAction[] };
 type LiveStep = { name: string; args: Record<string, unknown>; done: boolean; ok?: boolean };
 
 const MANAGER_EXAMPLES = ["What needs my decision?", "Why are we ordering chicken?", "Set the price rise limit to 10%", "Order 10 kg tomatoes"];
@@ -24,7 +25,7 @@ const STAFF_EXAMPLES = ["Chicken count is 25 kg", "2 kg tomatoes spoiled", "How 
 /** Plain text with **bold** and [links](/path) to app screens. */
 function RichText({ text, onNavigate }: { text: string; onNavigate: () => void }) {
   // A link wrapped in bold is just a link; a link to "/orders/2" (a number, not an id) is plain text.
-  const clean = text.replace(/\*\*(\[[^\]]+\]\([^)]+\))\*\*/g, "$1").replace(/\[([^\]]+)\]\(\/[a-z-]+\/\d{1,6}\)/g, "$1");
+  const clean = text.replace(/\*\*(\[[^\]]+\]\([^)]+\))\*\*/g, "$1").replace(/\[([^\]]+)\]\((?!\/|https?:)[^)]*\)/g, "$1").replace(/\[([^\]]+)\]\(\/[a-z-]+\/\d{1,6}\)/g, "$1");
   const parts = clean.split(/(\*\*[^*]+\*\*|\[[^\]]+\]\(\/[^)\s]*\))/g);
   return (
     <p className="whitespace-pre-wrap leading-relaxed">
@@ -38,24 +39,8 @@ function RichText({ text, onNavigate }: { text: string; onNavigate: () => void }
   );
 }
 
-/** Reveals a fresh answer a few words at a time, like it is being written. */
-function Typewriter({ text, onNavigate, onDone }: { text: string; onNavigate: () => void; onDone: () => void }) {
-  const [shown, setShown] = useState(0);
-  useEffect(() => {
-    const words = text.split(/(\s+)/);
-    let i = 0;
-    const timer = setInterval(() => {
-      i += 3;
-      setShown(Math.min(words.slice(0, i).join("").length, text.length));
-      if (i >= words.length) { clearInterval(timer); onDone(); }
-    }, 30);
-    return () => clearInterval(timer);
-  }, [text, onDone]);
-  return <RichText text={text.slice(0, shown)} onNavigate={onNavigate} />;
-}
-
-function ActionCard({ action, canConfirm, onChange, onNavigate }: {
-  action: AgentAction; canConfirm: boolean; onChange: (a: AgentAction) => void; onNavigate: () => void;
+function ActionCard({ action, canConfirm, onChange, onNavigate, onSettled }: {
+  action: AgentAction; canConfirm: boolean; onChange: (a: AgentAction) => void; onNavigate: () => void; onSettled: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   async function decide(what: "confirm" | "cancel") {
@@ -69,6 +54,7 @@ function ActionCard({ action, canConfirm, onChange, onNavigate }: {
       toast(e instanceof ApiRequestError ? e.message : "Something went wrong.", "error");
     } finally {
       setBusy(false);
+      onSettled(); // reload every card's real status from the server
     }
   }
   const state = {
@@ -95,7 +81,7 @@ function ActionCard({ action, canConfirm, onChange, onNavigate }: {
           </>
         )}
         {action.status === "pending" && !canConfirm && <span className="text-xs text-slate-600">A manager needs to confirm this.</span>}
-        {action.link && <Link href={action.link} onClick={onNavigate} className="text-xs font-medium text-brand-700 hover:underline">Open →</Link>}
+        {action.status === "done" && action.link && <Link href={action.link} onClick={onNavigate} className="text-xs font-medium text-brand-700 hover:underline">Open →</Link>}
       </div>
     </div>
   );
@@ -113,7 +99,7 @@ function Steps({ run, showCost }: { run: Run; showCost: boolean }) {
         {steps.map((s, i) => (
           <li key={i} className="flex items-center gap-1.5">
             {s.ok === false ? <CircleAlert className="size-3 text-amber-600" aria-hidden /> : <Check className="size-3 text-emerald-600" aria-hidden />}
-            {stepText(s)}
+            {s.ok === false ? `Couldn't: ${stepText(s).toLowerCase()}` : stepText(s)}
           </li>
         ))}
       </ol>
@@ -136,6 +122,8 @@ export function ChatPanel() {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [live, setLive] = useState<LiveStep[]>([]);
+  const [draft, setDraft] = useState("");
+  const pathname = usePathname();
   const end = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
 
@@ -178,12 +166,18 @@ export function ChatPanel() {
     if (!text.trim() || busy) return;
     setMessages((m) => [...m, { role: "user", text }]);
     setInput("");
+    if (box.current) box.current.style.height = "auto";
     setBusy(true);
     setLive([]);
+    setDraft("");
     try {
       let result: ChatResult | null = null;
-      await apiStream("/v1/agent/chat/stream", { message: text, conversation_id: conversationId }, (e) => {
-        if (e.type === "step") setLive((s) => [...s, { name: String(e.name), args: (e.args as Record<string, unknown>) ?? {}, done: false }]);
+      await apiStream("/v1/agent/chat/stream", { message: text, conversation_id: conversationId, page: pathname }, (e) => {
+        if (e.type === "delta") setDraft((d) => d + String(e.text));
+        if (e.type === "step") {
+          setDraft(""); // words before a tool call were a preamble; the real answer follows
+          setLive((s) => [...s, { name: String(e.name), args: (e.args as Record<string, unknown>) ?? {}, done: false }]);
+        }
         if (e.type === "step_done") setLive((s) => {
           const i = s.findIndex((x) => x.name === e.name && !x.done);
           return i < 0 ? s : s.map((x, j) => (j === i ? { ...x, done: true, ok: Boolean(e.ok) } : x));
@@ -194,7 +188,7 @@ export function ChatPanel() {
       const r = result as ChatResult | null;
       if (!r) throw new ApiRequestError(500, "agent_error", "No answer came back. Please try again.");
       setConversationId(r.conversation_id);
-      setMessages((m) => [...m, { role: "agent", text: r.reply ?? "Done.", run: r, actions: r.actions, fresh: true }]);
+      setMessages((m) => [...m, { role: "agent", text: r.reply ?? "Done.", run: r, actions: r.actions }]);
       if (r.changed) notifyDataChanged();
       void loadHistory();
     } catch (e) {
@@ -202,9 +196,10 @@ export function ChatPanel() {
     } finally {
       setBusy(false);
       setLive([]);
+      setDraft("");
       box.current?.focus();
     }
-  }, [busy, conversationId, loadHistory]);
+  }, [busy, conversationId, loadHistory, pathname]);
 
   // Other parts of the app (top bar, search) can open the agent, optionally with a question.
   useEffect(() => {
@@ -226,7 +221,10 @@ export function ChatPanel() {
   function updateAction(msgIndex: number, a: AgentAction) {
     setMessages((all) => all.map((m, i) => (i !== msgIndex ? m : { ...m, actions: m.actions?.map((x) => (x.id === a.id ? a : x)) })));
   }
-  const settle = useCallback((i: number) => setMessages((all) => all.map((m, j) => (j === i ? { ...m, fresh: false } : m))), []);
+  const refreshCards = useCallback(() => {
+    if (!conversationId) return;
+    api<{ messages: Msg[] }>(`/v1/agent/conversations/${conversationId}`).then((c) => setMessages(c.messages)).catch(() => null);
+  }, [conversationId]);
   const close = () => setOpen(false);
   const examples = isManager ? MANAGER_EXAMPLES : STAFF_EXAMPLES;
 
@@ -240,7 +238,7 @@ export function ChatPanel() {
         {history === null && Array.from({ length: 4 }).map((_, i) => <li key={i} className="px-2 py-1.5"><Skeleton className="h-4 w-full" /></li>)}
         {history?.length === 0 && <li className="px-2 py-1.5 text-xs text-slate-400">No conversations yet.</li>}
         {history?.map((c) => (
-          <li key={c.id} className="group flex items-center">
+          <li key={c.id} className="group flex min-w-0 items-center">
             <button onClick={() => { void loadConversation(c.id); setShowHistory(false); }}
               className={cn("min-w-0 flex-1 rounded-md px-2 py-1.5 text-left text-sm hover:bg-slate-100", c.id === conversationId && "bg-slate-100 font-medium")}>
               <span className="block truncate">{c.title}</span>
@@ -285,7 +283,7 @@ export function ChatPanel() {
             <div className="flex min-h-0 flex-1">
               {expanded && <aside className="hidden w-60 shrink-0 border-r border-slate-200 bg-slate-50/60 sm:block">{historyList}</aside>}
               {!expanded && showHistory ? (
-                <div className="flex-1">{historyList}</div>
+                <div className="min-w-0 flex-1 overflow-hidden">{historyList}</div>
               ) : (
                 <div className="flex min-w-0 flex-1 flex-col">
                   <div className="flex-1 overflow-y-auto" aria-live="polite">
@@ -312,11 +310,11 @@ export function ChatPanel() {
                           <div key={i} className="flex gap-2.5">
                             <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md bg-brand-50 text-brand-700"><Bot className="size-3.5" aria-hidden /></span>
                             <div className="min-w-0 flex-1 text-sm text-slate-800">
-                              {m.fresh ? <Typewriter text={m.text} onNavigate={close} onDone={() => settle(i)} /> : <RichText text={m.text} onNavigate={close} />}
-                              {!m.fresh && m.actions?.map((a) => (
-                                <ActionCard key={a.id} action={a} canConfirm={isManager || !a.manager_only} onChange={(x) => updateAction(i, x)} onNavigate={close} />
+                              <RichText text={m.text} onNavigate={close} />
+                              {m.actions?.map((a) => (
+                                <ActionCard key={a.id} action={a} canConfirm={isManager || !a.manager_only} onChange={(x) => updateAction(i, x)} onNavigate={close} onSettled={refreshCards} />
                               ))}
-                              {!m.fresh && m.run && <Steps run={m.run} showCost={isManager} />}
+                              {m.run && <Steps run={m.run} showCost={isManager} />}
                             </div>
                           </div>
                         )
@@ -324,16 +322,17 @@ export function ChatPanel() {
                       {busy && (
                         <div className="flex gap-2.5">
                           <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md bg-brand-50 text-brand-700"><Bot className="size-3.5" aria-hidden /></span>
-                          <ol className="space-y-1 text-sm text-slate-600">
+                          <ol className="min-w-0 flex-1 space-y-1 text-sm text-slate-600">
                             {live.map((s, i) => (
                               <li key={i} className="flex items-center gap-2">
                                 {!s.done ? <Spinner /> : s.ok === false ? <CircleAlert className="size-4 text-amber-600" aria-hidden /> : <Check className="size-4 text-emerald-600" aria-hidden />}
-                                <span className={cn(s.done && "text-slate-500")}>{s.done ? stepText(s) : stepProgress(s.name, s.args)}</span>
+                                <span className={cn(s.done && "text-slate-500")}>{!s.done ? stepProgress(s.name, s.args) : s.ok === false ? `Couldn't: ${stepText(s).toLowerCase()}` : stepText(s)}</span>
                               </li>
                             ))}
-                            {(live.length === 0 || live.every((s) => s.done)) && (
+                            {!draft && (live.length === 0 || live.every((s) => s.done)) && (
                               <li className="flex items-center gap-2 text-slate-500"><Spinner /> {live.length ? "Writing the answer…" : "Thinking…"}</li>
                             )}
+                            {draft && <li className="text-slate-800"><RichText text={draft} onNavigate={close} /><span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse bg-brand-600 align-text-bottom" aria-hidden /></li>}
                           </ol>
                         </div>
                       )}
@@ -344,9 +343,13 @@ export function ChatPanel() {
                     <form onSubmit={(e) => { e.preventDefault(); void send(input); }}
                       className={cn("mx-auto flex items-end gap-2 rounded-xl border border-slate-300 bg-white p-1.5 pl-3 focus-within:border-brand-600", expanded && "max-w-2xl")}>
                       <textarea ref={box} value={input} rows={1} maxLength={2000} placeholder="Ask or tell the agent…" aria-label="Message"
-                        onChange={(e) => setInput(e.target.value)}
+                        onChange={(e) => {
+                          setInput(e.target.value);
+                          e.target.style.height = "auto";
+                          e.target.style.height = `${Math.min(e.target.scrollHeight, 128)}px`;
+                        }}
                         onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(input); } }}
-                        className="max-h-32 min-h-8 flex-1 resize-none bg-transparent py-1.5 text-sm outline-none" />
+                        className="max-h-32 min-h-8 flex-1 resize-none overflow-y-auto bg-transparent py-1.5 text-sm outline-none [scrollbar-width:none]" />
                       <button disabled={busy || !input.trim()} className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand-600 text-white disabled:opacity-40" aria-label="Send">
                         <ArrowUp className="size-4" />
                       </button>

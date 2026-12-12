@@ -420,6 +420,66 @@ def edit_recipe(
     return {"ok": True}
 
 
+class NewPrice(BaseModel):
+    item_id: str
+    price: Decimal = Field(gt=0, le=10000000)
+
+
+class NewSupplier(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    email: str = Field(pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$", max_length=255)
+    contact_name: str | None = Field(default=None, max_length=120)
+    lead_time_days: int = Field(default=1, ge=0, le=30)
+    approved: bool = True
+    prices: list[NewPrice] = Field(default_factory=list, max_length=50)
+
+
+@router.post("/suppliers", status_code=201)
+def add_supplier(body: NewSupplier, ctx: Current = Depends(manager), db: Session = Depends(get_db)):
+    from app.services.common import money
+
+    name = " ".join(body.name.split())
+    taken = db.scalar(
+        select(Supplier).where(
+            Supplier.restaurant_id == ctx.restaurant.id, Supplier.name.ilike(name)
+        )
+    )
+    if taken:
+        raise AppError(409, "exists", f"{taken.name} is already a supplier.")
+    if len({p.item_id for p in body.prices}) != len(body.prices):
+        raise AppError(422, "duplicate_item", "Each item can only be listed once.")
+    sup = Supplier(
+        restaurant_id=ctx.restaurant.id,
+        name=name,
+        email=body.email.strip().lower(),
+        contact_name=(body.contact_name or "").strip() or None,
+        lead_time_days=body.lead_time_days,
+        approved=body.approved,
+    )
+    db.add(sup)
+    db.flush()
+    for p in body.prices:
+        item = _item(db, ctx, p.item_id)
+        db.add(
+            ItemSupplier(
+                item_id=item.id,
+                supplier_id=sup.id,
+                unit_price=money(p.price),
+                agreed_price=money(p.price),
+            )
+        )
+    log(
+        db,
+        ctx.restaurant.id,
+        "manager",
+        "supplier_added",
+        f"{ctx.user.name} added the supplier {name} ({len(body.prices)} item price(s)"
+        f"{', approved' if body.approved else ', not approved yet'}).",
+    )
+    db.commit()
+    return {"id": sup.id, "name": sup.name}
+
+
 class PriceEdit(BaseModel):
     agreed_price: Decimal = Field(gt=0, le=10000000)
 

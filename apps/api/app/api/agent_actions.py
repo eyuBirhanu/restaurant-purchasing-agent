@@ -145,6 +145,10 @@ def _run(db: Session, ctx: Current, a: AgentAction) -> str:
                 p["supplier_id"], control.SupplierApproval(approved=p["approved"]), ctx, db
             )
             return "Approved suppliers updated."
+        case "supplier_add":
+            sup = inv_routes.add_supplier(inv_routes.NewSupplier(**p), ctx, db)
+            a.link = "/suppliers"
+            return f"{sup['name']} added as a supplier."
         case "recipe_change":
             inv_routes.edit_recipe(
                 p["menu_item_id"],

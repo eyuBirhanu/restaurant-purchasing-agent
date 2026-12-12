@@ -1,6 +1,9 @@
 "use client";
 
-import { Truck } from "lucide-react";
+import { useState } from "react";
+import { Plus, Truck } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { AddSupplier } from "@/components/add-supplier";
 import { useApi } from "@/lib/use-api";
 import { etb } from "@/lib/format";
 import { PageHeader } from "@/components/layout/page-header";
@@ -18,12 +21,15 @@ type Supplier = { id: string; name: string; email: string; lead_time_days: numbe
 export default function SuppliersPage() {
   const { user } = useMe();
   const { data, error, loading } = useApi<{ suppliers: Supplier[] }>("/v1/suppliers");
+  const [adding, setAdding] = useState(false);
   return (
     <>
-      <PageHeader title="Suppliers" description="Agreed prices are what the invoice check compares against. Quoted prices above them are flagged. Click the pencil to change an agreed price." />
+      <PageHeader title="Suppliers" description="Agreed prices are what the invoice check compares against. Quoted prices above them are flagged. Click the pencil to change an agreed price."
+        actions={user.role === "manager" && !adding && <Button onClick={() => setAdding(true)}><Plus className="size-4" /> Add supplier</Button>} />
       <ErrorNote message={error?.message} />
+      {adding && <AddSupplier onClose={() => setAdding(false)} />}
       {loading ? <Card><LoadingRows /></Card> : !data?.suppliers.length ? (
-        <Card><EmptyState icon={Truck} title="No suppliers" description="Suppliers appear here once added." /></Card>
+        <Card><EmptyState icon={Truck} title="No suppliers" description="Add your first supplier with the button above." /></Card>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
           {data.suppliers.map((s) => (
