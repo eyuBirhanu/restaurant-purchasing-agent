@@ -19,7 +19,7 @@ test("manager: plan, approve a held order, search, count stock", async ({ page }
   await expect(page.getByText("Planning finished")).toBeVisible({ timeout: 30_000 });
   await page.getByRole("link", { name: "Orders", exact: true }).click();
   await page.getByRole("button", { name: "Needs approval" }).click();
-  await page.getByRole("row", { name: /Merkato Wholesale/ }).click();
+  await page.getByRole("row", { name: /#2 Merkato Wholesale/ }).click();
   await expect(page.getByText(/above the 5% limit/).first()).toBeVisible();
   if (process.env.SCREENSHOTS) await page.screenshot({ path: "../../docs/screenshots/held-order.png" });
   await page.getByRole("button", { name: /Confirm and send order #2/ }).click();
