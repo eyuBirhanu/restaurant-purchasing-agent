@@ -49,10 +49,26 @@ The kitchen staff login can only record deliveries and counts; approving is refu
 - **Nothing happens twice**: unique keys on runs, sales, invoices and emails; approvals are used once; editing an order cancels its approval.
 - **Text from invoices and chats is data**, not instructions.
 
+## Run it locally
+Needs Python 3.14 and Node 24. One command sets up everything with SQLite and the demo restaurant:
+
+```bash
+scripts/setup.sh        # Windows: scripts\setup.ps1
+scripts/dev.sh          # Windows: scripts\dev.ps1  → http://localhost:3000
+```
+
+Sign in as `manager@demo-bistro.test` with the `DEMO_PASSWORD` from `apps/api/.env`. Add a `GEMINI_API_KEY` for the AI features; Google sign-in and email need the OAuth setup in the [setup guide](docs/SETUP.md).
+
 ## Documentation
 - [Setup and hosting guide](docs/SETUP.md)
 - [Codebase architecture](docs/ARCHITECTURE.md)
 - [API routes](docs/API.md)
 
 ## Tests
-`cd apps/api && pytest`: 36 tests covering the business rules (duplicate imports, pack rounding, late orders, three-way match amounts, duplicate invoices, expired and reused approvals, edits after approval, policy holds, staff permissions, injected instructions, stockout recovery, dish margins, smart counts, budget cuts, weekly report) and the agent loop (tool use, model fallback, no API key).
+- `cd apps/web && npm run test:e2e`: browser tests of the main flow (plan, approve a held order, search, stock count, staff limits) on its own demo data.
+- `cd apps/api && pytest`: 36 tests covering the business rules (duplicate imports, pack rounding, late orders, three-way match amounts, duplicate invoices, expired and reused approvals, edits after approval, policy holds, staff permissions, injected instructions, stockout recovery, dish margins, smart counts, budget cuts, weekly report) and the agent (tool use, confirm cards, saved conversations, live steps, model fallback, no API key).
+
+GitHub Actions runs all of these on every push.
+
+## Licence
+MIT

@@ -25,3 +25,8 @@ Thumbs.db
 .vscode/
 .idea/
 .neon
+
+# Local databases and browser test output
+*.db
+apps/web/test-results/
+apps/web/playwright-report/
