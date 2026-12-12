@@ -10,6 +10,7 @@ A short path through every main feature of the live demo. Most steps are done **
 
 **Good to know**
 - Demo Bistro is fictional. Supplier emails are really sent, to my own test inboxes. You can read every email under **Activity → Emails**.
+- **You don't need to connect Google.** Gmail and Calendar are already connected to my test Google account (Rules & settings). Google keeps the app in testing mode, so only my test accounts can connect; please don't press **Disconnect**, or emails stop.
 - The agent chat opens with **Ask the agent** on any screen (or Ctrl+K). Anything that sends, spends or changes data appears as a **card**; nothing happens until you press **Confirm**.
 - The free server sleeps when idle; the first page may take about a minute.
 - The demo starts clean. If it gets messy, tell me and I'll reset it.
