@@ -429,3 +429,19 @@ def test_manager_edits_recipes_items_and_prices_staff_cannot(db, client):
     assert client.patch(f"/v1/menu/{dish.id}", json={"price": 450}, headers=h).status_code == 200
     db.refresh(dish)
     assert float(dish.price) == 450
+
+
+def test_search_finds_items_orders_and_suppliers_staff_sees_less(db, client):
+    h, staff = login(client), login(client, "kitchen@demo-bistro.test")
+    found = client.get("/v1/search?q=chick", headers=h).json()["results"]
+    assert {"item", "dish"} <= {r["type"] for r in found}
+    assert (
+        client.get("/v1/search?q=%231", headers=h)
+        .json()["results"][0]["title"]
+        .startswith("Order #1")
+    )
+    merk = client.get("/v1/search?q=merkato", headers=h).json()["results"]
+    assert {"order", "supplier"} <= {r["type"] for r in merk}
+    staff_merk = client.get("/v1/search?q=merkato", headers=staff).json()["results"]
+    assert {r["type"] for r in staff_merk} == {"order"}
+    assert client.get("/v1/search?q=a", headers=h).json()["results"] == []

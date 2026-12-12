@@ -42,4 +42,5 @@ All `/v1` routes need `Authorization: Bearer <token>` from `POST /v1/auth/login`
 | PATCH | `/v1/suppliers/{id}/prices/{item_id}` | Agreed price (M) |
 | POST | `/v1/agent/chat/stream` | Chat with live progress: one JSON event per line (thinking, step, step_done, done) |
 | GET · DELETE | `/v1/agent/conversations` · `/{id}` | Saved chats per person; deleting keeps the runs in the audit trail |
+| GET | `/v1/search?q=` | Items, orders (by number or supplier), suppliers, invoices and dishes; staff see items and orders |
 | GET | `/health` | Server and database status |

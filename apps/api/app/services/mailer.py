@@ -4,7 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import OutboundEmail, Restaurant
-from app.services import google
+from app.services import email_html, google
 from app.services.common import log
 
 
@@ -17,7 +17,8 @@ def _gmail_transport(db: Session, restaurant: Restaurant, email: OutboundEmail) 
     if cred is None:
         raise MailError("Google is not connected. Connect it in Settings to send emails.")
     try:
-        return google.gmail_send(cred, email.to_address, email.subject, email.body)
+        page = email_html.render(email.subject, email.body, restaurant.name)
+        return google.gmail_send(cred, email.to_address, email.subject, email.body, page)
     except google.GoogleError as exc:
         cred.last_error = str(exc)
         raise MailError(str(exc)) from exc

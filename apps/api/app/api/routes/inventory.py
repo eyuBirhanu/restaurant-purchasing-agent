@@ -457,3 +457,86 @@ def edit_price(
     )
     db.commit()
     return {"ok": True}
+
+
+@router.get("/search")
+def search(q: str = "", ctx: Current = Depends(current), db: Session = Depends(get_db)):
+    """Find items, orders, suppliers, invoices and dishes by name or number (for Ctrl+K)."""
+    from app.models import Invoice, PurchaseOrder
+
+    term = q.strip()
+    if len(term) < 2 and not term.lstrip("#").isdigit():
+        return {"results": []}
+    like = f"%{term}%"
+    rid = ctx.restaurant.id
+    manager_only = ctx.user.role != "manager"
+    out: list[dict] = []
+    for i in db.scalars(
+        select(Item).where(Item.restaurant_id == rid, Item.name.ilike(like)).limit(5)
+    ):
+        out.append(
+            {
+                "type": "item",
+                "title": i.name,
+                "subtitle": f"{qty(i.on_hand).normalize():f} {i.unit} in stock",
+                "href": "/stock",
+            }
+        )
+    number = term.lstrip("#")
+    orders = select(PurchaseOrder).where(PurchaseOrder.restaurant_id == rid)
+    orders = (
+        orders.where(PurchaseOrder.number == int(number))
+        if number.isdigit()
+        else orders.join(Supplier).where(Supplier.name.ilike(like))
+    )
+    for o in db.scalars(orders.order_by(PurchaseOrder.number.desc()).limit(5)):
+        sup = db.get(Supplier, o.supplier_id)
+        out.append(
+            {
+                "type": "order",
+                "title": f"Order #{o.number} · {sup.name}",
+                "subtitle": f"{o.status.replace('_', ' ')} · ETB {o.total:,.0f}",
+                "href": f"/orders/{o.id}",
+            }
+        )
+    if not manager_only:
+        for s in db.scalars(
+            select(Supplier)
+            .where(Supplier.restaurant_id == rid, Supplier.name.ilike(like))
+            .limit(5)
+        ):
+            out.append(
+                {
+                    "type": "supplier",
+                    "title": s.name,
+                    "subtitle": f"delivers in {s.lead_time_days} day(s)",
+                    "href": "/suppliers",
+                }
+            )
+        for inv in db.scalars(
+            select(Invoice)
+            .where(Invoice.restaurant_id == rid, Invoice.invoice_number.ilike(like))
+            .limit(5)
+        ):
+            out.append(
+                {
+                    "type": "invoice",
+                    "title": f"Invoice {inv.invoice_number}",
+                    "subtitle": inv.status,
+                    "href": f"/invoices/{inv.id}",
+                }
+            )
+        for m in db.scalars(
+            select(MenuItem)
+            .where(MenuItem.restaurant_id == rid, MenuItem.name.ilike(like))
+            .limit(5)
+        ):
+            out.append(
+                {
+                    "type": "dish",
+                    "title": m.name,
+                    "subtitle": f"menu price ETB {m.price:,.0f}",
+                    "href": "/margins",
+                }
+            )
+    return {"results": out}

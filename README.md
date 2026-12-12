@@ -15,6 +15,8 @@ An AI agent that does a restaurant purchasing manager's job, from sales to settl
 - **Weekly owner report** every Monday: money disputed and recovered, stock gaps, orders, supplier reliability, AI cost.
 - **Works alongside you in chat**: ask questions, or tell it what to do ("approve order 2 once", "set the price rise limit to 10%", "order 10 kg tomatoes", "change the burger recipe to 120 g chicken"). Counts and waste are recorded at once; anything that sends, spends or changes rules shows a card you confirm, and the backend checks your rules again.
 - **Easy to adjust**: change recipes, menu prices, agreed supplier prices, safety levels and pack sizes right on the screens (pencil icons), or ask the agent.
+- **Search anything with Ctrl+K**: items, orders, suppliers, invoices and dishes, plus quick actions and "ask the agent".
+- **Clean emails**: every email is sent as a designed HTML email with a Review button, plus a plain-text version.
 - **Records everything**: every run, tool call, permission decision, AI model and token count.
 
 **Live:** https://brain3.eyubirhanu.site · **API health:** https://api.brain3.eyubirhanu.site/health
@@ -53,4 +55,4 @@ The kitchen staff login can only record deliveries and counts; approving is refu
 - [API routes](docs/API.md)
 
 ## Tests
-`cd apps/api && pytest`: 35 tests covering the business rules (duplicate imports, pack rounding, late orders, three-way match amounts, duplicate invoices, expired and reused approvals, edits after approval, policy holds, staff permissions, injected instructions, stockout recovery, dish margins, smart counts, budget cuts, weekly report) and the agent loop (tool use, model fallback, no API key).
+`cd apps/api && pytest`: 36 tests covering the business rules (duplicate imports, pack rounding, late orders, three-way match amounts, duplicate invoices, expired and reused approvals, edits after approval, policy holds, staff permissions, injected instructions, stockout recovery, dish margins, smart counts, budget cuts, weekly report) and the agent loop (tool use, model fallback, no API key).

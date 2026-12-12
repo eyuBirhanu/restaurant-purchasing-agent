@@ -94,10 +94,14 @@ def _access_token(cred: GoogleCredential) -> str:
     return r.json()["access_token"]
 
 
-def gmail_send(cred: GoogleCredential, to: str, subject: str, body: str) -> str:
+def gmail_send(
+    cred: GoogleCredential, to: str, subject: str, body: str, html_body: str | None = None
+) -> str:
     message = EmailMessage()
     message["To"], message["From"], message["Subject"] = to, cred.email, subject
-    message.set_content(body)
+    message.set_content(body)  # plain text: always readable
+    if html_body:
+        message.add_alternative(html_body, subtype="html")
     raw = base64.urlsafe_b64encode(message.as_bytes()).decode()
     r = httpx.post(
         "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
