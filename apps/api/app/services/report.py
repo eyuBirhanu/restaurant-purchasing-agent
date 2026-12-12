@@ -24,7 +24,7 @@ from app.services.common import local_today, log, money
 
 def build(db: Session, restaurant: Restaurant, end: date | None = None) -> dict:
     end = end or local_today(restaurant)
-    start = end - timedelta(days=7)
+    start = end - timedelta(days=6)  # 7 days including today
     rid = restaurant.id
 
     def in_week(d) -> bool:
@@ -35,6 +35,7 @@ def build(db: Session, restaurant: Restaurant, end: date | None = None) -> dict:
         for c in db.scalars(select(CreditRequest).join(Invoice).where(Invoice.restaurant_id == rid))
         if in_week(c.created_at) or in_week(c.updated_at)
     ]
+    # found and not yet recovered (drafted or sent), so the owner sees it before it's sent
     disputed = sum(
         (Decimal(c.amount) for c in credits if c.status in ("draft", "sent")), Decimal(0)
     )

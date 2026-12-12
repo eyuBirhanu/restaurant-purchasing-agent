@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { AlertTriangle, BadgeCheck, Boxes, CircleDollarSign, FileWarning, Mail, ShoppingCart, Truck } from "lucide-react";
+import { AlertTriangle, BadgeCheck, Boxes, CircleDollarSign, FileWarning, Mail, Play, ShoppingCart, Truck } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAction, useApi } from "@/lib/use-api";
 import { dateTime, day, etb, qty } from "@/lib/format";
@@ -48,6 +48,9 @@ export default function TodayPage() {
         subtitle={data ? `${day(data.date)} · what the agent did and what needs you` : "What the agent did and what needs you"}
         actions={isManager && (
           <>
+            <Button variant="secondary" size="sm" className="sm:hidden" disabled={action.busy} onClick={() => trigger("/v1/agent/run-morning")}>
+              <Play className="size-3.5" /> Run planning
+            </Button>
             <Button variant="secondary" size="sm" disabled={action.busy} onClick={() => trigger("/v1/agent/run-followup")}>
               <Truck className="size-3.5" /> Check late deliveries
             </Button>
@@ -74,7 +77,7 @@ export default function TodayPage() {
         </div>
 
         <div className="grid gap-4 lg:grid-cols-3">
-          <Card className="lg:col-span-2">
+          {isManager && <Card className="lg:col-span-2">
             <CardHeader title="Needs your decision" description="Sorted by money at stake" />
             {loading ? <LoadingRows /> : data && data.decisions.length === 0 ? (
               <EmptyState icon={BadgeCheck} title="Nothing waiting" description="The agent is handling everything within your rules." />
@@ -96,9 +99,9 @@ export default function TodayPage() {
                 ))}
               </ul>
             )}
-          </Card>
+          </Card>}
 
-          <div className="space-y-4">
+          <div className={isManager ? "space-y-4" : "space-y-4 lg:col-span-3"}>
             <Card>
               <CardHeader title="Deliveries due" description="Confirm what actually arrived" />
               {loading ? <LoadingRows rows={2} /> : data && data.deliveries_due.length === 0 ? (

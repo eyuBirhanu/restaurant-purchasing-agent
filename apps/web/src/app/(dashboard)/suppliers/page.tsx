@@ -36,7 +36,7 @@ export default function SuppliersPage() {
             <Card key={s.id}>
               <CardHeader title={s.name} description={`${s.email} · delivers in ${s.lead_time_days} day(s)`}
                 action={<Badge tone={s.approved ? "ok" : "warn"}>{s.approved ? "approved" : "not approved"}</Badge>} />
-              <table className="w-full text-sm">
+              <div className="overflow-x-auto"><table className="w-full min-w-[420px] text-sm">
                 <thead className="text-xs text-slate-500"><tr><th className="px-5 py-2 text-left font-medium">Item</th><th className="py-2 text-right font-medium">Agreed</th><th className="px-5 py-2 text-right font-medium">Quoted today</th></tr></thead>
                 <tbody>
                   {s.prices.map((p) => {
@@ -54,7 +54,7 @@ export default function SuppliersPage() {
                     );
                   })}
                 </tbody>
-              </table>
+              </table></div>
             </Card>
           ))}
         </div>

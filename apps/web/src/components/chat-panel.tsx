@@ -138,6 +138,13 @@ export function ChatPanel() {
     else sessionStorage.removeItem(convKey);
   }, [conversationId, convKey]);
   useEffect(() => { end.current?.scrollIntoView({ behavior: "smooth" }); }, [messages, live, open]);
+  // Esc closes the chat (unless a drawer or picture on top handles it first).
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented) setOpen(false); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
 
   const loadConversation = useCallback(async (id: string) => {
     setLoadingConv(true);

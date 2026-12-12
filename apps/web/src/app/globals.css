@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 @theme inline {
-  --font-sans: var(--font-geist-sans);
+  --font-sans: var(--font-inter);
   --font-mono: var(--font-geist-mono);
 
   --color-brand-50: #ecfeff;
@@ -17,6 +17,10 @@
 
 :root {
   color-scheme: light;
+}
+
+html {
+  font-size: 15px; /* a little more compact than the 16px default */
 }
 
 body {
