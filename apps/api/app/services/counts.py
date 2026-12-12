@@ -72,6 +72,27 @@ def record_count(
     return count
 
 
+def replace_count(
+    db: Session, restaurant: Restaurant, earlier: StockCount, counted: Decimal, by: str
+) -> StockCount:
+    """A correction ("sorry, I meant 14"): undo the earlier count's stock change, then count
+    again against what was expected before it, so no false gap is left behind."""
+    item = db.get(Item, earlier.item_id)
+    if earlier.gap_quantity != 0:
+        ledger.record(
+            db,
+            item,
+            "count",
+            -qty(earlier.gap_quantity),
+            local_today(restaurant),
+            "count_reversal",
+            earlier.id,
+            note=f"Count of {earlier.counted_quantity} replaced by {qty(counted)}",
+        )
+    earlier.status = "replaced"
+    return record_count(db, restaurant, item, counted, by)
+
+
 def resolve(
     db: Session, restaurant: Restaurant, count: StockCount, reason: str, note: str | None, by: str
 ) -> StockCount:

@@ -21,9 +21,10 @@ from app.models import (
     PurchaseOrder,
     Restaurant,
     StockCount,
+    StockMovement,
     Supplier,
 )
-from app.services.common import money, qty
+from app.services.common import local_today, money, qty
 from app.services.counts import REASONS
 from app.services.invoices import match_item
 
@@ -465,6 +466,87 @@ class Proposals:
             f"Email a delivery reminder for order #{o.number} to {self._sup_name(o)}",
             [f"Expected delivery: {o.expected_delivery:%A %d %B}"],
             f"/orders/{o.id}",
+        )
+
+    def stock_count(self, item_name: str, counted_quantity, correction: bool = False):
+        from app.services.counts import unit_cost
+
+        it = self.item(item_name)
+        counted = qty(_num(counted_quantity, "Counted quantity"))
+        today = local_today(self.r)
+        # A second count of the same item today, with nothing moved since the first, is a
+        # correction ("sorry, I meant 14"): it replaces the first instead of stacking on it.
+        earlier = self.db.scalar(
+            select(StockCount)
+            .where(
+                StockCount.item_id == it.id,
+                StockCount.counted_on == today,
+                StockCount.status != "replaced",
+            )
+            .order_by(StockCount.created_at.desc())
+        )
+        if earlier and not correction:
+            moved = self.db.scalar(
+                select(StockMovement.id).where(
+                    StockMovement.item_id == it.id,
+                    StockMovement.created_at > earlier.created_at,
+                    StockMovement.source_id != earlier.id,
+                )
+            )
+            if moved:
+                earlier = None
+        expected = qty(earlier.expected_quantity if earlier else it.on_hand)
+        gap = counted - expected
+        n = lambda d: f"{qty(d).normalize():f}"  # noqa: E731
+        if earlier:
+            title = (
+                f"Replace today's {it.name} count of {n(earlier.counted_quantity)} {it.unit} "
+                f"with {n(counted)} {it.unit}"
+            )
+        else:
+            title = f"Count {it.name}: {n(counted)} {it.unit}"
+        if gap < 0:
+            value = money(-gap * unit_cost(self.db, it))
+            result = (
+                f"Expected {n(expected)} {it.unit}: {n(-gap)} {it.unit} missing (ETB {value:,})."
+            )
+        elif gap > 0:
+            result = f"Expected {n(expected)} {it.unit}: {n(gap)} {it.unit} more than expected."
+        else:
+            result = f"Matches the expected {n(expected)} {it.unit}."
+        return self._make(
+            "stock_count",
+            {
+                "item_id": it.id,
+                "counted": float(counted),
+                "replaces": earlier.id if earlier else None,
+            },
+            title,
+            [result, "Stock is set to the counted amount."],
+            "/stock",
+            manager_only=False,
+        )
+
+    def waste(self, item_name: str, quantity, reason: str = "waste", note: str = ""):
+        it = self.item(item_name)
+        amount = qty(_num(quantity, "Quantity"))
+        if amount <= 0:
+            raise Invalid("How much was thrown away?")
+        if amount > qty(it.on_hand):
+            raise Invalid(
+                f"That's more than the {qty(it.on_hand).normalize():f} {it.unit} of {it.name} "
+                "in stock. Count it first if the stock figure is wrong."
+            )
+        reason = reason if reason in ("waste", "staff_meal") else "waste"
+        left = qty(it.on_hand) - amount
+        return self._make(
+            "waste",
+            {"item_id": it.id, "quantity": float(amount), "reason": reason, "note": note[:200]},
+            f"Record {amount.normalize():f} {it.unit} {it.name} as "
+            f"{'staff meals' if reason == 'staff_meal' else 'waste'}",
+            [f"Leaves {left.normalize():f} {it.unit} in stock."],
+            "/stock",
+            manager_only=False,
         )
 
     def shortage_notice(self, order_number) -> AgentAction:

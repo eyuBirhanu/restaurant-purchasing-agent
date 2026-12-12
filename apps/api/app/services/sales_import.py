@@ -64,7 +64,9 @@ def import_csv(db: Session, restaurant: Restaurant, filename: str, content: byte
             record.rows_rejected += 1
             errors.append(f"Row {n}: unknown menu item code '{row['item_code']}'.")
             continue
-        if sale_id in seen or db.scalar(select(Sale.id).where(Sale.pos_sale_id == sale_id)):
+        if sale_id in seen or db.scalar(
+            select(Sale.id).where(Sale.restaurant_id == restaurant.id, Sale.pos_sale_id == sale_id)
+        ):
             record.rows_duplicate += 1
             continue
         seen.add(sale_id)

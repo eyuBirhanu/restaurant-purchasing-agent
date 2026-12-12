@@ -183,6 +183,37 @@ def _run(db: Session, ctx: Current, a: AgentAction) -> str:
         case "send_credit_request":
             order_routes.send_credit(p["invoice_id"], ctx, db)
             return "Credit request emailed. It counts as disputed until the supplier credits it."
+        case "stock_count":
+            from app.models import StockCount
+            from app.services import counts
+
+            item = db.get(Item, p["item_id"])
+            counted = qty(p["counted"])
+            earlier = db.get(StockCount, p["replaces"]) if p.get("replaces") else None
+            if earlier and earlier.status != "replaced":
+                c = counts.replace_count(db, r, earlier, counted, ctx.user.email)
+            else:
+                c = counts.record_count(db, r, item, counted, ctx.user.email)
+            db.commit()
+            gap = Decimal(c.gap_quantity)
+            return f"{item.name} counted: {counted.normalize():f} {item.unit}" + (
+                f", {abs(gap).normalize():f} {item.unit} below expected (ETB {abs(c.gap_value):,})."
+                if gap < 0
+                else "."
+            )
+        case "waste":
+            item = db.get(Item, p["item_id"])
+            out = inv_routes.record_waste(
+                inv_routes.WasteBody(
+                    item_id=item.id,
+                    quantity=Decimal(str(p["quantity"])),
+                    reason=p["reason"],
+                    note=p.get("note") or None,
+                ),
+                ctx,
+                db,
+            )
+            return f"Recorded. {item.name} now {out['on_hand']:g} {item.unit}."
         case "shortage_notice":
             o = db.get(PurchaseOrder, p["order_id"])
             email = orders.shortage_notice(db, r, o)

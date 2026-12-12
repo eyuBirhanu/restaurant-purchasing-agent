@@ -22,41 +22,33 @@ def _resp(calls=None, text=None):
     )
 
 
-def test_chat_note_records_waste_through_a_tool(db, monkeypatch):
-    replies = iter(
-        [
-            _resp(
-                calls=[
-                    SimpleNamespace(
-                        name="record_waste",
-                        args={
-                            "item_name": "tomatoes",
-                            "quantity": 2,
-                            "reason": "waste",
-                            "note": "spoiled",
-                        },
-                    )
-                ]
-            ),
-            _resp(text="Recorded 2 kg of tomatoes as waste."),
-        ]
+def test_chat_waste_is_a_card_and_changes_stock_only_when_confirmed(db, client, monkeypatch):
+    _script(
+        monkeypatch,
+        [("propose_waste", {"item_name": "tomatoes", "quantity": 2, "reason": "waste"})],
+        "Please confirm below.",
     )
-    monkeypatch.setattr(
-        gemini,
-        "generate",
-        lambda contents, config, reasoning=False: gemini.AIResult(
-            next(replies), "fake-model", 100, 20, 5
-        ),
+    tomatoes = db.scalar(select(Item).where(Item.name == "Tomatoes"))
+    before = tomatoes.on_hand
+    staff = login(client, "kitchen@demo-bistro.test")
+    res = client.post("/v1/agent/chat", json={"message": "2 kg tomatoes spoiled"}, headers=staff)
+    card = res.json()["actions"][0]
+    db.refresh(tomatoes)
+    assert tomatoes.on_hand == before and "Record 2 kg Tomatoes as waste" in card["title"]
+    done = client.post(f"/v1/agent/actions/{card['id']}/confirm", headers=staff).json()
+    assert done["status"] == "done"  # staff confirm their own waste note
+    db.refresh(tomatoes)
+    assert tomatoes.on_hand == before - 2
+
+
+def test_chat_waste_more_than_stock_is_refused(db, monkeypatch):
+    _script(
+        monkeypatch,
+        [("propose_waste", {"item_name": "tomatoes", "quantity": 9999})],
+        "Sorry.",
     )
-    monkeypatch.setattr(agent.types, "Content", lambda **kw: SimpleNamespace(**kw))
-    monkeypatch.setattr(agent.types.Part, "from_function_response", staticmethod(lambda **kw: kw))
-    r = db.scalar(select(Restaurant))
-    before = db.scalar(select(Item).where(Item.name == "Tomatoes")).on_hand
-    run, _ = agent.chat(db, r, "owner", "2 kg tomatoes spoiled")
-    after = db.scalar(select(Item).where(Item.name == "Tomatoes")).on_hand
-    assert after == before - 2
-    assert run.status == "ok" and run.input_tokens == 200
-    assert [s["name"] for s in run.steps] == ["record_waste", "reply"]
+    run, actions = agent.chat(db, db.scalar(select(Restaurant)), "owner", "9999 kg tomatoes off")
+    assert actions == [] and "more than" in str(run.steps[0]["result"])
 
 
 def test_busy_model_switches_to_backup(monkeypatch):
@@ -113,17 +105,26 @@ def _script(monkeypatch, *turns):
     monkeypatch.setattr(gemini, "generate_stream", stream)
 
 
-def test_count_in_chat_is_a_real_count_with_a_gap(db, monkeypatch):
-    _script(
-        monkeypatch,
-        [("record_stock_count", {"item_name": "chicken", "counted_quantity": 1})],
-        "Recorded.",
-    )
-    r = db.scalar(select(Restaurant))
-    run, actions = agent.chat(db, r, "kitchen@demo-bistro.test", "chicken is 1 kg", role="staff")
-    c = db.scalar(select(StockCount))
-    assert c is not None and c.status == "open" and c.gap_quantity < 0
-    assert actions == [] and run.status == "ok"
+def test_count_correction_replaces_the_first_count(db, client, monkeypatch):
+    """'chicken is 1 kg' then 'sorry, I meant 14': one count of 14 against the same
+    expected amount, and no leftover gap from the wrong number."""
+    chicken = db.scalar(select(Item).where(Item.name == "Chicken"))
+    expected = chicken.on_hand
+    staff = login(client, "kitchen@demo-bistro.test")
+    for text, args in (
+        ("chicken is 1 kg", {"item_name": "chicken", "counted_quantity": 1}),
+        ("sorry, I meant 14", {"item_name": "chicken", "counted_quantity": 14}),
+    ):
+        _script(monkeypatch, [("propose_stock_count", args)], "Please confirm.")
+        res = client.post("/v1/agent/chat", json={"message": text}, headers=staff).json()
+        card = res["actions"][0]
+        ok = client.post(f"/v1/agent/actions/{card['id']}/confirm", headers=staff)
+        assert ok.status_code == 200, ok.text
+    live = db.scalars(select(StockCount).where(StockCount.status != "replaced")).all()
+    assert len(live) == 1 and live[0].counted_quantity == 14
+    assert live[0].expected_quantity == expected
+    db.refresh(chicken)
+    assert chicken.on_hand == 14
 
 
 def test_proposal_changes_nothing_until_confirmed_then_runs_once(

@@ -97,6 +97,13 @@ def record_waste(body: WasteBody, ctx: Current = Depends(current), db: Session =
     item = _item(db, ctx, body.item_id)
     if body.reason not in ("waste", "staff_meal"):
         raise AppError(422, "bad_reason", "Reason must be waste or staff_meal.")
+    if qty(body.quantity) > Decimal(item.on_hand):
+        raise AppError(
+            422,
+            "more_than_stock",
+            f"That's more than the {qty(item.on_hand).normalize():f} {item.unit} of {item.name} "
+            "in stock. Count it first if the stock figure is wrong.",
+        )
     today = local_today(ctx.restaurant)
     from app.services.google import now
 
@@ -397,6 +404,12 @@ def edit_recipe(
     dish, item = _dish(db, ctx, menu_item_id), _item(db, ctx, body.item_id)
     line = next((x for x in dish.recipe if x.item_id == item.id), None)
     q = qty(body.quantity)
+    if body.quantity > 0 and q == 0:
+        raise AppError(
+            422,
+            "too_small",
+            f"That's too small to store. Use at least 0.001 {item.unit}, or remove the ingredient.",
+        )
     old = f"{qty(line.quantity).normalize():f} {item.unit}" if line else "not used"
     if q == 0:
         if not line:

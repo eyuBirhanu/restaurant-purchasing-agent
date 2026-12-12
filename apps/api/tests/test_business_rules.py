@@ -1,6 +1,6 @@
 """The business rules from the design document, checked against the database state."""
 
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal as D
 
 import pytest
@@ -9,10 +9,12 @@ from sqlalchemy import select
 from app.models import (
     ApprovalGrant,
     Item,
+    MenuItem,
     OrderLine,
     OutboundEmail,
     PurchaseOrder,
     Restaurant,
+    Sale,
     StockMovement,
     Supplier,
 )
@@ -613,3 +615,52 @@ def test_credit_retry_sends_edited_text_and_withdraws_the_shortage_note(
     )
     db.refresh(note)
     assert note.status == "withdrawn"
+
+
+# ----- Phase 3: stock and deliveries -----
+
+
+def test_delivery_needs_every_line(db, client, fake_mail):
+    _morning(db)
+    db.commit()
+    h = login(client)
+    order = db.scalar(select(PurchaseOrder).where(PurchaseOrder.status == "sent"))
+    first = order.lines[0]
+    r = client.post(f"/v1/orders/{order.id}/receipt", json={"lines": {first.id: 1}}, headers=h)
+    assert r.status_code == 422 and "every item" in r.json()["error"]["message"]
+
+
+def test_waste_screen_cannot_go_below_zero(db, client):
+    h = login(client)
+    tomatoes = item(db, "Tomatoes")
+    body = {"item_id": tomatoes.id, "quantity": float(tomatoes.on_hand) + 1}
+    r = client.post("/v1/movements", json=body, headers=h)
+    assert r.status_code == 422 and "more than" in r.json()["error"]["message"]
+
+
+def test_tiny_recipe_amount_is_refused_not_removed(db, client):
+    h = login(client)
+    dish = db.scalar(select(MenuItem))
+    line = dish.recipe[0]
+    body = {"item_id": line.item_id, "quantity": 0.0001}
+    assert client.put(f"/v1/menu/{dish.id}/recipe", json=body, headers=h).status_code == 422
+    db.refresh(dish)
+    assert any(x.item_id == line.item_id for x in dish.recipe)
+
+
+def test_two_restaurants_can_use_the_same_sale_id(db):
+    dish = db.scalar(select(MenuItem))
+    other = Restaurant(name="Other café", manager_email="other@example.test")
+    db.add(other)
+    db.flush()
+    for r in (restaurant(db), other):
+        db.add(
+            Sale(
+                restaurant_id=r.id,
+                pos_sale_id="S-1",
+                sold_on=date(2026, 12, 10),
+                menu_item_id=dish.id,
+                quantity=1,
+            )
+        )
+    db.flush()  # no unique-constraint error

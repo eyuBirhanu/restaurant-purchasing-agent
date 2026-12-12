@@ -1,7 +1,7 @@
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import Date, ForeignKey, Numeric, String, Text
+from sqlalchemy import Date, ForeignKey, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db import Base
@@ -40,12 +40,16 @@ class SalesImport(IdMixin, TimestampMixin, Base):
 
 
 class Sale(IdMixin, Base):
-    """One POS line. pos_sale_id is unique, so importing the same file twice changes nothing."""
+    """One POS line. pos_sale_id is unique per restaurant, so importing the same file twice
+    changes nothing, and two restaurants' tills can reuse the same IDs."""
 
     __tablename__ = "sales"
+    __table_args__ = (
+        UniqueConstraint("restaurant_id", "pos_sale_id", name="uq_sales_restaurant_pos_sale"),
+    )
 
     restaurant_id: Mapped[str] = mapped_column(ForeignKey("restaurants.id"), index=True)
-    pos_sale_id: Mapped[str] = mapped_column(String(64), unique=True)
+    pos_sale_id: Mapped[str] = mapped_column(String(64))
     sold_on: Mapped[date] = mapped_column(Date, index=True)
     menu_item_id: Mapped[str] = mapped_column(ForeignKey("menu_items.id"), index=True)
     quantity: Mapped[int] = mapped_column()

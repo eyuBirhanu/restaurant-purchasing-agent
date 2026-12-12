@@ -293,12 +293,9 @@ def _turn(db: Session, ctx: Current, body: ChatBody, on_step=None) -> dict:
         conv.title = agent.title_for(body.message, run.reply_text or "")
     conv.updated_at = now()
     db.commit()
-    changed = any(
-        st.get("ok") and st["name"] in ("record_waste", "record_stock_count") for st in run.steps
-    )
     return _run(run) | {
         "actions": [describe(a) for a in actions],
-        "changed": changed,
+        "changed": False,  # every change now goes through a Confirm card
         "conversation_id": conv.id,
         "title": conv.title,
     }

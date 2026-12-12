@@ -331,13 +331,22 @@ def record_receipt(
         raise AppError(409, "not_receivable", "Only sent orders can be received.")
     if db.scalar(select(GoodsReceipt).where(GoodsReceipt.order_id == order.id)):
         raise AppError(409, "already_received", "This delivery was already recorded.")
+    ids = {line.id for line in order.lines}
+    if set(received) - ids:
+        raise AppError(422, "unknown_line", "Some items aren't on this order.")
+    if ids - set(received):
+        raise AppError(
+            422,
+            "missing_lines",
+            "Enter what arrived for every item on the order (0 if it didn't come).",
+        )
     today = local_today(restaurant)
     receipt = GoodsReceipt(order_id=order.id, received_by=by, received_on=today, note=note)
     db.add(receipt)
     db.flush()
-    short = []
+    short, over = [], []
     for line in order.lines:
-        got = qty(received.get(line.id, line.quantity))
+        got = qty(received[line.id])
         if got < 0:
             raise AppError(422, "bad_quantity", "Received quantity can't be negative.")
         line.received_quantity = got
@@ -353,6 +362,8 @@ def record_receipt(
                 receipt.id,
                 note=f"Order #{order.number}",
             )
+        if got > Decimal(line.quantity):
+            over.append(f"{item.name} {got:f} of {qty(line.quantity):f} {item.unit}")
         if got < Decimal(line.quantity):
             short.append(f"{item.name} {got:f} of {qty(line.quantity):f} {item.unit}")
     order.status = "partly_received" if short else "received"
@@ -369,7 +380,8 @@ def record_receipt(
             f"; short: {', '.join(short)}. A note to the supplier is ready for approval."
             if short
             else " in full."
-        ),
+        )
+        + (f" More than ordered: {', '.join(over)}." if over else ""),
         status="warning" if short else "ok",
         order_id=order.id,
         by=by,
