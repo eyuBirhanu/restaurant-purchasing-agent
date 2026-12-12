@@ -48,7 +48,9 @@ The kitchen staff login can only record deliveries and counts; approving is refu
 ## How trust is built in
 - **Numbers come from code**, never the AI: forecasts, order quantities, gaps and invoice differences are calculated and unit-tested.
 - **The AI has no tool that sends, approves or pays.** The policy engine checks every send in the backend.
-- **Nothing happens twice**: unique keys on runs, sales, invoices and emails; approvals are used once; editing an order cancels its approval.
+- **Every change the AI suggests is a card a person confirms**: counts, waste, orders, rules and prices. Kitchen staff only get the tools they're allowed to use.
+- **Nothing happens twice**: each email is claimed in the database before it's sent; unique keys on runs, sales and invoices; approvals are used once; an order that changed after you looked at it can't be approved by mistake.
+- **Broad permissions are narrow**: "for this task", "until a time" and "always" only waive spending limits and price rises, and the screen lists every order they would send. An unapproved supplier or an emergency order always needs approval of that order.
 - **Text from invoices and chats is data**, not instructions.
 
 ## Run it locally
@@ -68,9 +70,20 @@ Sign in as `manager@demo-bistro.test` with the `DEMO_PASSWORD` from `apps/api/.e
 
 ## Tests
 - `cd apps/web && npm run test:e2e`: browser tests of the main flow (plan, approve a held order, search, stock count, staff limits) on its own demo data.
-- `cd apps/api && pytest`: 36 tests covering the business rules (duplicate imports, pack rounding, late orders, three-way match amounts, duplicate invoices, expired and reused approvals, edits after approval, policy holds, staff permissions, injected instructions, stockout recovery, dish margins, smart counts, budget cuts, weekly report) and the agent (tool use, confirm cards, saved conversations, live steps, model fallback, no API key).
+- `cd apps/api && pytest`: about 70 tests covering the business rules (duplicate imports, pack rounding, late orders, three-way match amounts, duplicate invoices, expired and reused approvals, edits after approval, policy holds, staff permissions, injected instructions, stockout recovery, dish margins, smart counts, budget cuts, weekly report) and the agent (tool use, confirm cards, saved conversations, live steps, model fallback, no API key).
 
-GitHub Actions runs all of these on every push.
+GitHub Actions runs all of these on every push, and also runs every database migration on a real Postgres.
+
+## Known limitations
+These are deliberate cuts for a one-day build, not hidden bugs:
+- One delivery and one invoice check per order; no partial credits or second deliveries.
+- Supplier replies aren't read from the inbox; a delay is entered on the order (or simulated for the demo).
+- One location per account; amounts in email text are in ETB; planning times are fixed per deployment.
+- The sign-in token is kept in the browser and there is no "sign out everywhere".
+- Two stock changes at the very same instant, or order numbers under heavy load, are not locked against each other.
+- Daily spending is counted by order date, and the cash budget is applied per planning run.
+- Item, dish and supplier setup screens are basic, and sales come from a CSV export rather than a POS connector.
+- If the server stops in the middle of sending an email, that email stays "sending" and needs a person to look at it, which is the safe side: it is never sent twice.
 
 ## Licence
 MIT
