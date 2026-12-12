@@ -57,4 +57,5 @@ export type AgentAction = {
   status: "pending" | "done" | "cancelled" | "failed"; result: string | null; link: string | null;
   manager_only: boolean; created_at: string;
 };
-export type ChatResult = Run & { actions: AgentAction[]; changed: boolean };
+export type ChatResult = Run & { actions: AgentAction[]; changed: boolean; conversation_id: string; title: string };
+export type Conversation = { id: string; title: string; updated_at: string };

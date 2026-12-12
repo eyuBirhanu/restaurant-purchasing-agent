@@ -2,7 +2,6 @@
 
 from datetime import timedelta
 from decimal import Decimal
-from typing import Literal
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
@@ -18,6 +17,7 @@ from app.core.security import read_approval_link
 from app.models import (
     ActivityLog,
     AgentAction,
+    AgentConversation,
     AgentRun,
     ApprovalGrant,
     ApprovalLink,
@@ -185,14 +185,9 @@ def revoke(grant_id: str, ctx: Current = Depends(manager), db: Session = Depends
 
 
 # ----- the agent -----
-class ChatTurn(BaseModel):
-    role: Literal["user", "agent"]
-    text: str = Field(max_length=4000)
-
-
 class ChatBody(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
-    history: list[ChatTurn] = Field(default_factory=list, max_length=20)
+    conversation_id: str | None = None
 
 
 def _run(r: AgentRun) -> dict:
@@ -211,23 +206,162 @@ def _run(r: AgentRun) -> dict:
     }
 
 
-@router.post("/agent/chat", tags=["agent"])
-def chat(body: ChatBody, ctx: Current = Depends(current), db: Session = Depends(get_db)):
+def _conversation(db: Session, ctx: Current, conversation_id: str | None, first: str):
+    if conversation_id:
+        conv = db.get(AgentConversation, conversation_id)
+        if not conv or conv.user_id != ctx.user.id:
+            raise AppError(404, "not_found", "Conversation not found.")
+        return conv
+    title = " ".join(first.split())[:80]
+    conv = AgentConversation(restaurant_id=ctx.restaurant.id, user_id=ctx.user.id, title=title)
+    db.add(conv)
+    db.flush()
+    return conv
+
+
+def _history(db: Session, conv) -> list[dict]:
+    """The last few turns of this conversation, with what happened to proposed actions."""
+    runs = list(
+        db.scalars(
+            select(AgentRun)
+            .where(AgentRun.conversation_id == conv.id)
+            .order_by(AgentRun.created_at.desc())
+            .limit(6)
+        )
+    )[::-1]
+    out = []
+    for r in runs:
+        out.append({"role": "user", "text": r.input_text or ""})
+        acts = db.scalars(select(AgentAction).where(AgentAction.run_id == r.id))
+        note = "".join(f"\n[Proposed: {a.title} - {a.status}]" for a in acts)
+        out.append({"role": "agent", "text": (r.reply_text or "") + note})
+    return out
+
+
+def _turn(db: Session, ctx: Current, body: ChatBody, on_step=None) -> dict:
     from app.services.actions import describe
 
+    conv = _conversation(db, ctx, body.conversation_id, body.message)
+    history = _history(db, conv)
     run, actions = agent.chat(
         db,
         ctx.restaurant,
         ctx.user.email,
         body.message,
         role=ctx.user.role,
-        history=[t.model_dump() for t in body.history],
+        history=history,
         user_name=ctx.user.name,
+        conversation_id=conv.id,
+        on_step=on_step,
     )
+    conv = db.merge(conv)
+    conv.updated_at = now()
+    db.commit()
     changed = any(
         st.get("ok") and st["name"] in ("record_waste", "record_stock_count") for st in run.steps
     )
-    return _run(run) | {"actions": [describe(a) for a in actions], "changed": changed}
+    return _run(run) | {
+        "actions": [describe(a) for a in actions],
+        "changed": changed,
+        "conversation_id": conv.id,
+        "title": conv.title,
+    }
+
+
+@router.post("/agent/chat", tags=["agent"])
+def chat(body: ChatBody, ctx: Current = Depends(current), db: Session = Depends(get_db)):
+    return _turn(db, ctx, body)
+
+
+@router.post("/agent/chat/stream", tags=["agent"])
+def chat_stream(body: ChatBody, ctx: Current = Depends(current), db: Session = Depends(get_db)):
+    """Same as /agent/chat, but sends progress as it happens: one JSON object per line."""
+    import json
+    import queue
+    import threading
+
+    from fastapi.encoders import jsonable_encoder
+    from fastapi.responses import StreamingResponse
+
+    if body.conversation_id:  # fail fast, before the stream starts
+        _conversation(db, ctx, body.conversation_id, body.message)
+    events: queue.Queue = queue.Queue()
+
+    def work():
+        try:
+            events.put({"type": "done", "result": _turn(db, ctx, body, events.put)})
+        except AppError as exc:
+            events.put({"type": "error", "message": exc.message})
+        except Exception:  # noqa: BLE001 - report, never hang the stream
+            db.rollback()
+            events.put({"type": "error", "message": "Something went wrong. Nothing was changed."})
+        finally:
+            events.put(None)
+
+    threading.Thread(target=work, daemon=True).start()
+
+    def lines():
+        while (event := events.get()) is not None:
+            yield json.dumps(jsonable_encoder(event)) + "\n"
+
+    return StreamingResponse(
+        lines(),
+        media_type="application/x-ndjson",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.get("/agent/conversations", tags=["agent"])
+def conversations(ctx: Current = Depends(current), db: Session = Depends(get_db)):
+    rows = db.scalars(
+        select(AgentConversation)
+        .where(AgentConversation.user_id == ctx.user.id)
+        .order_by(AgentConversation.updated_at.desc())
+        .limit(50)
+    )
+    return {
+        "conversations": [{"id": c.id, "title": c.title, "updated_at": c.updated_at} for c in rows]
+    }
+
+
+@router.get("/agent/conversations/{conversation_id}", tags=["agent"])
+def conversation(
+    conversation_id: str, ctx: Current = Depends(current), db: Session = Depends(get_db)
+):
+    from app.services.actions import describe
+
+    conv = _conversation(db, ctx, conversation_id, "")
+    runs = db.scalars(
+        select(AgentRun).where(AgentRun.conversation_id == conv.id).order_by(AgentRun.created_at)
+    )
+    messages = []
+    for r in runs:
+        acts = db.scalars(
+            select(AgentAction).where(AgentAction.run_id == r.id).order_by(AgentAction.created_at)
+        )
+        messages.append({"role": "user", "text": r.input_text or "", "created_at": r.created_at})
+        messages.append(
+            {
+                "role": "agent",
+                "text": r.reply_text or "",
+                "run": _run(r),
+                "actions": [describe(a) for a in acts],
+                "created_at": r.created_at,
+            }
+        )
+    return {"id": conv.id, "title": conv.title, "messages": messages}
+
+
+@router.delete("/agent/conversations/{conversation_id}", tags=["agent"])
+def delete_conversation(
+    conversation_id: str, ctx: Current = Depends(current), db: Session = Depends(get_db)
+):
+    conv = _conversation(db, ctx, conversation_id, "")
+    for r in db.scalars(select(AgentRun).where(AgentRun.conversation_id == conv.id)):
+        r.conversation_id = None  # keep the run in the audit trail
+    db.delete(conv)
+    db.commit()
+    return {"ok": True}
 
 
 @router.post("/agent/actions/{action_id}/confirm", tags=["agent"])
@@ -259,7 +393,7 @@ def list_runs(ctx: Current = Depends(current), db: Session = Depends(get_db)):
         select(AgentRun)
         .where(AgentRun.restaurant_id == ctx.restaurant.id)
         .order_by(AgentRun.created_at.desc())
-        .limit(40)
+        .limit(200)
     )
     return {
         "runs": [_run(r) for r in rows],
@@ -312,7 +446,7 @@ def emails(ctx: Current = Depends(current), db: Session = Depends(get_db)):
         select(OutboundEmail)
         .where(OutboundEmail.restaurant_id == ctx.restaurant.id)
         .order_by(OutboundEmail.created_at.desc())
-        .limit(60)
+        .limit(200)
     )
     return {"emails": [S.email(e) for e in rows]}
 

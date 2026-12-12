@@ -53,4 +53,4 @@ The kitchen staff login can only record deliveries and counts; approving is refu
 - [API routes](docs/API.md)
 
 ## Tests
-`cd apps/api && pytest`: 33 tests covering the business rules (duplicate imports, pack rounding, late orders, three-way match amounts, duplicate invoices, expired and reused approvals, edits after approval, policy holds, staff permissions, injected instructions, stockout recovery, dish margins, smart counts, budget cuts, weekly report) and the agent loop (tool use, model fallback, no API key).
+`cd apps/api && pytest`: 35 tests covering the business rules (duplicate imports, pack rounding, late orders, three-way match amounts, duplicate invoices, expired and reused approvals, edits after approval, policy holds, staff permissions, injected instructions, stockout recovery, dish margins, smart counts, budget cuts, weekly report) and the agent loop (tool use, model fallback, no API key).

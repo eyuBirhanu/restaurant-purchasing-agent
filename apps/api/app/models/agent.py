@@ -7,6 +7,16 @@ from app.core.db import Base
 from app.models.base import IdMixin, TimestampMixin
 
 
+class AgentConversation(IdMixin, TimestampMixin, Base):
+    """A saved chat between one person and the agent. Each message pair is an AgentRun."""
+
+    __tablename__ = "agent_conversations"
+
+    restaurant_id: Mapped[str] = mapped_column(ForeignKey("restaurants.id"), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    title: Mapped[str] = mapped_column(String(120))
+
+
 class AgentRun(IdMixin, TimestampMixin, Base):
     """One full agent run: what started it, every step, the reply, tokens and time."""
 
@@ -24,6 +34,9 @@ class AgentRun(IdMixin, TimestampMixin, Base):
     duration_ms: Mapped[int] = mapped_column(default=0)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     error: Mapped[str | None] = mapped_column(Text)
+    conversation_id: Mapped[str | None] = mapped_column(
+        ForeignKey("agent_conversations.id", ondelete="CASCADE"), index=True
+    )
 
 
 class ActivityLog(IdMixin, TimestampMixin, Base):

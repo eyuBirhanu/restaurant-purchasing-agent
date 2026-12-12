@@ -8,9 +8,8 @@ import { dateTime, etb, qty } from "@/lib/format";
 import { PageHeader } from "@/components/layout/page-header";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorNote, LoadingRows, Spinner } from "@/components/ui/feedback";
-import { Table, Td, Th, THead } from "@/components/ui/table";
+import { DataTable } from "@/components/ui/data-table";
 
 type Import = { id: string; filename: string; rows_total: number; rows_new: number; rows_duplicate: number;
   rows_rejected: number; errors: string[]; created_at: string };
@@ -31,7 +30,7 @@ export default function SalesPage() {
 
   return (
     <>
-      <PageHeader title="Sales import" description="Upload the day's sales export from the POS at closing. Recipes turn sales into ingredients used." />
+      <PageHeader title="Sales import" description="Upload the day's sales export from the POS at closing. Recipes turn sales into ingredients used. Importing the same file twice changes nothing: every sale has a unique ID." />
       <div className="grid gap-4 lg:grid-cols-3">
         <Card>
           <CardHeader title="Upload sales file" description="CSV columns: sale_id, date, item_code, quantity" />
@@ -43,7 +42,6 @@ export default function SalesPage() {
                 onChange={(e) => { if (e.target.files?.[0]) upload(e.target.files[0]); e.target.value = ""; }} />
             </label>
             <a href="/demo/sales-today.csv" download className="block text-xs text-brand-700 underline">Download today&apos;s demo sales file</a>
-            <p className="text-xs text-slate-500">Importing the same file twice changes nothing: every sale has a unique ID.</p>
             <ErrorNote message={act.error} />
             {last && (
               <div className="rounded-md bg-green-50 p-3 text-sm text-green-800">
@@ -56,29 +54,20 @@ export default function SalesPage() {
         </Card>
         <Card className="lg:col-span-2">
           <CardHeader title="Import history" />
-          {imports.loading ? <LoadingRows /> : !imports.data?.imports.length ? (
-            <EmptyState icon={Receipt} title="No imports yet" description="The demo restaurant already has 4 weeks of sales history." />
-          ) : (
-            <Table>
-              <THead><tr><Th>File</Th><Th>When</Th><Th className="text-right">New</Th><Th className="text-right">Duplicates</Th><Th className="text-right">Rejected</Th></tr></THead>
-              <tbody>
-                {imports.data.imports.map((i) => (
-                  <tr key={i.id}>
-                    <Td className="font-medium">{i.filename}</Td>
-                    <Td className="text-slate-500">{dateTime(i.created_at)}</Td>
-                    <Td className="text-right tabular-nums">{i.rows_new}</Td>
-                    <Td className="text-right tabular-nums">{i.rows_duplicate ? <Badge tone="info">{i.rows_duplicate} skipped</Badge> : 0}</Td>
-                    <Td className="text-right tabular-nums">{i.rows_rejected ? <Badge tone="warn">{i.rows_rejected}</Badge> : 0}</Td>
-                  </tr>
-                ))}
-              </tbody>
-            </Table>
-          )}
+          <DataTable rows={imports.data?.imports} loading={imports.loading} rowId={(i) => i.id} initialSort={{ id: "when", desc: true }}
+            empty={{ icon: Receipt, title: "No imports yet", description: "The demo restaurant already has 4 weeks of sales history." }}
+            columns={[
+              { id: "file", header: "File", sort: (i) => i.filename, cell: (i) => <span className="font-medium">{i.filename}</span> },
+              { id: "when", header: "When", sort: (i) => i.created_at, cell: (i) => <span className="text-slate-500">{dateTime(i.created_at)}</span> },
+              { id: "new", header: "New", align: "right", sort: (i) => i.rows_new, cell: (i) => i.rows_new },
+              { id: "dup", header: "Duplicates", align: "right", hide: "sm", sort: (i) => i.rows_duplicate, cell: (i) => (i.rows_duplicate ? <Badge tone="info">{i.rows_duplicate} skipped</Badge> : 0) },
+              { id: "rej", header: "Rejected", align: "right", hide: "sm", sort: (i) => i.rows_rejected, cell: (i) => (i.rows_rejected ? <Badge tone="warn">{i.rows_rejected}</Badge> : 0) },
+            ]} />
         </Card>
       </div>
       <Card className="mt-4">
         <CardHeader title="Menu and recipes" description="Ingredients used per portion" />
-        {menu.loading ? <LoadingRows /> : (
+        {menu.loading ? <LoadingRows rows={3} /> : (
           <div className="grid gap-px bg-slate-100 sm:grid-cols-2 lg:grid-cols-3">
             {menu.data?.menu.map((d) => (
               <div key={d.code} className="bg-white px-5 py-4">

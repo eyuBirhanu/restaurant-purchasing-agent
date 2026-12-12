@@ -1,7 +1,7 @@
 "use client";
 
-import { Fragment, useState } from "react";
-import { ChevronDown, ChevronRight, Percent, Plus, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { Percent, Plus, Trash2 } from "lucide-react";
 import { api, ApiRequestError } from "@/lib/api";
 import { notifyDataChanged, useApi } from "@/lib/use-api";
 import { etb, qty } from "@/lib/format";
@@ -10,10 +10,9 @@ import { PageHeader } from "@/components/layout/page-header";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { EmptyState } from "@/components/ui/empty-state";
-import { ErrorNote, LoadingRows } from "@/components/ui/feedback";
+import { ErrorNote } from "@/components/ui/feedback";
 import { InlineNumber } from "@/components/ui/inline-number";
-import { Table, Td, Th, THead } from "@/components/ui/table";
+import { DataTable } from "@/components/ui/data-table";
 import { toast } from "@/components/ui/toast";
 
 type Ingredient = { item: string; item_id: string; quantity: number; unit: string; price: number; cost: number };
@@ -67,7 +66,6 @@ export default function MarginsPage() {
   const isManager = user.role === "manager";
   const { data, error, loading } = useApi<{ target_food_cost_pct: number; dishes: Dish[] }>("/v1/margins");
   const items = useApi<{ items: Item[] }>(isManager ? "/v1/items" : null);
-  const [open, setOpen] = useState<string | null>(null);
 
   async function remove(d: Dish, g: Ingredient) {
     try {
@@ -81,77 +79,61 @@ export default function MarginsPage() {
 
   return (
     <>
-      <PageHeader title="Dish margins" description="Food cost per dish from recipes and agreed prices. Disputed invoice prices never count as cost." />
+      <PageHeader title="Dish margins" description={'Food cost per dish from recipes and agreed prices; disputed invoice prices never count. "If quotes accepted" shows what today\'s supplier quotes would do. Open a dish to edit its recipe; use the pencil to change a menu price. Change the target in Rules & settings.'} />
       <ErrorNote message={error?.message} />
       {data && (
-        <p className="mb-3 text-sm text-slate-600">
-          Target: food cost at most <strong>{data.target_food_cost_pct}%</strong> of the menu price (change it in Rules &amp; settings). &ldquo;If accepted&rdquo; shows what today&apos;s supplier quotes would do.
-          {isManager && " Open a dish to edit its recipe; click the pencil to change a menu price."}
-        </p>
+        <p className="mb-3 text-sm text-slate-600">Target food cost: <strong>{data.target_food_cost_pct}%</strong> of the menu price · {data.dishes.filter((d) => d.over_target).length} dish(es) above it</p>
       )}
       <Card>
-        {loading ? <LoadingRows /> : !data?.dishes.length ? (
-          <EmptyState icon={Percent} title="No dishes" description="Add menu items with recipes." />
-        ) : (
-          <Table>
-            <THead><tr><Th className="w-8" /><Th>Dish</Th><Th className="text-right">Price</Th><Th className="text-right">Food cost</Th><Th className="text-right">Cost %</Th><Th className="text-right">Margin</Th><Th className="hidden text-right md:table-cell">If quotes accepted</Th><Th className="hidden text-right md:table-cell">Per week</Th></tr></THead>
-            <tbody>
-              {data.dishes.map((d) => {
-                const delta = (d.quoted_cost - d.cost) * d.portions_per_week;
-                return (
-                  <Fragment key={d.id}>
-                    <tr className="cursor-pointer hover:bg-slate-50" onClick={() => setOpen(open === d.id ? null : d.id)} aria-expanded={open === d.id}>
-                      <Td>{open === d.id ? <ChevronDown className="size-4 text-slate-400" /> : <ChevronRight className="size-4 text-slate-400" />}</Td>
-                      <Td className="font-medium">{d.dish}</Td>
-                      <Td className="text-right tabular-nums">
-                        <InlineNumber value={d.price} display={etb(d.price)} label={`${d.dish} menu price`} editable={isManager} min={0.01}
-                          success={`${d.dish}: menu price saved`} suffix="ETB"
-                          onSave={(v) => api(`/v1/menu/${d.id}`, { method: "PATCH", json: { price: v } })} />
-                      </Td>
-                      <Td className="text-right tabular-nums">{etb(d.cost, 2)}</Td>
-                      <Td className="text-right tabular-nums">{d.over_target ? <Badge tone="danger">{d.food_cost_pct}%</Badge> : `${d.food_cost_pct}%`}</Td>
-                      <Td className="text-right tabular-nums">{etb(d.margin, 2)}</Td>
-                      <Td className="hidden text-right tabular-nums md:table-cell">
-                        {d.quoted_cost !== d.cost ? <span className="text-red-700">{d.quoted_food_cost_pct}% ({etb(delta)}/week)</span> : <span className="text-slate-400">no change</span>}
-                      </Td>
-                      <Td className="hidden text-right tabular-nums text-slate-500 md:table-cell">{d.portions_per_week} sold</Td>
+        <DataTable rows={data?.dishes} loading={loading} rowId={(d) => d.id} initialSort={{ id: "pct", desc: true }}
+          searchText={(d) => `${d.dish} ${d.ingredients.map((g) => g.item).join(" ")}`} searchPlaceholder="Search dishes or ingredients"
+          rowClassName={(d) => (d.over_target ? "bg-red-50/40" : undefined)}
+          empty={{ icon: Percent, title: "No dishes", description: "Add menu items with recipes." }}
+          columns={[
+            { id: "dish", header: "Dish", sort: (d) => d.dish, cell: (d) => <span className="font-medium">{d.dish}</span> },
+            { id: "price", header: "Price", align: "right", sort: (d) => d.price, cell: (d) => (
+              <InlineNumber value={d.price} display={etb(d.price)} label={`${d.dish} menu price`} editable={isManager} min={0.01}
+                success={`${d.dish}: menu price saved`} suffix="ETB" onSave={(v) => api(`/v1/menu/${d.id}`, { method: "PATCH", json: { price: v } })} />
+            ) },
+            { id: "cost", header: "Food cost", align: "right", sort: (d) => d.cost, cell: (d) => etb(d.cost, 2) },
+            { id: "pct", header: "Cost %", align: "right", sort: (d) => d.food_cost_pct, cell: (d) => (d.over_target ? <Badge tone="danger">{d.food_cost_pct}%</Badge> : `${d.food_cost_pct}%`) },
+            { id: "margin", header: "Margin", align: "right", hide: "sm", sort: (d) => d.margin, cell: (d) => etb(d.margin, 2) },
+            { id: "quoted", header: "If quotes accepted", align: "right", hide: "md", sort: (d) => d.quoted_food_cost_pct, cell: (d) => {
+              const delta = (d.quoted_cost - d.cost) * d.portions_per_week;
+              return d.quoted_cost !== d.cost ? <span className="text-red-700">{d.quoted_food_cost_pct}% ({etb(delta)}/week)</span> : <span className="text-slate-400">no change</span>;
+            } },
+            { id: "week", header: "Per week", align: "right", hide: "md", sort: (d) => d.portions_per_week, cell: (d) => <span className="text-slate-500">{d.portions_per_week} sold</span> },
+          ]}
+          expand={(d) => (
+            <div>
+              <p className="mb-1 text-xs font-medium text-slate-500">Recipe, per portion</p>
+              <table className="w-full max-w-xl text-xs">
+                <tbody>
+                  {d.ingredients.map((g) => (
+                    <tr key={g.item_id} className="border-b border-slate-100">
+                      <td className="py-1.5">{g.item}</td>
+                      <td className="text-right tabular-nums">
+                        <InlineNumber value={g.quantity} display={qty(g.quantity, g.unit)} label={`${g.item} per portion`} editable={isManager} min={0.0001}
+                          success={`${d.dish}: recipe saved`} suffix={g.unit} onSave={(v) => setRecipe(d, g.item_id, v)} />
+                      </td>
+                      <td className="text-right tabular-nums text-slate-500">× {etb(g.price, 2)}</td>
+                      <td className="text-right tabular-nums">= {etb(g.cost, 2)}</td>
+                      {isManager && (
+                        <td className="w-8 text-right">
+                          {d.ingredients.length > 1 && (
+                            <button onClick={() => remove(d, g)} className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-700" aria-label={`Remove ${g.item}`} title={`Remove ${g.item}`}>
+                              <Trash2 className="size-3.5" />
+                            </button>
+                          )}
+                        </td>
+                      )}
                     </tr>
-                    {open === d.id && (
-                      <tr><td colSpan={8} className="border-b border-slate-100 bg-slate-50/50 px-6 py-3">
-                        <p className="mb-1 text-xs font-medium text-slate-500">Recipe, per portion</p>
-                        <table className="w-full max-w-xl text-xs">
-                          <tbody>
-                            {d.ingredients.map((g) => (
-                              <tr key={g.item_id} className="border-b border-slate-100">
-                                <td className="py-1">{g.item}</td>
-                                <td className="text-right tabular-nums">
-                                  <InlineNumber value={g.quantity} display={qty(g.quantity, g.unit)} label={`${g.item} per portion`} editable={isManager} min={0.0001}
-                                    success={`${d.dish}: recipe saved`} suffix={g.unit} onSave={(v) => setRecipe(d, g.item_id, v)} />
-                                </td>
-                                <td className="text-right tabular-nums">× {etb(g.price, 2)}</td>
-                                <td className="text-right tabular-nums">= {etb(g.cost, 2)}</td>
-                                {isManager && (
-                                  <td className="w-8 text-right">
-                                    {d.ingredients.length > 1 && (
-                                      <button onClick={() => remove(d, g)} className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-700" aria-label={`Remove ${g.item}`} title={`Remove ${g.item}`}>
-                                        <Trash2 className="size-3.5" />
-                                      </button>
-                                    )}
-                                  </td>
-                                )}
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                        {isManager && items.data && <AddIngredient dish={d} items={items.data.items} />}
-                      </td></tr>
-                    )}
-                  </Fragment>
-                );
-              })}
-            </tbody>
-          </Table>
-        )}
+                  ))}
+                </tbody>
+              </table>
+              {isManager && items.data && <AddIngredient dish={d} items={items.data.items} />}
+            </div>
+          )} />
       </Card>
     </>
   );

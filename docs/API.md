@@ -40,4 +40,6 @@ All `/v1` routes need `Authorization: Bearer <token>` from `POST /v1/auth/login`
 | PATCH | `/v1/items/{id}` | Safety stock, pack size, main supplier (M) |
 | PATCH · PUT | `/v1/menu/{id}` · `/v1/menu/{id}/recipe` | Menu price; one recipe line, 0 removes it (M) |
 | PATCH | `/v1/suppliers/{id}/prices/{item_id}` | Agreed price (M) |
+| POST | `/v1/agent/chat/stream` | Chat with live progress: one JSON event per line (thinking, step, step_done, done) |
+| GET · DELETE | `/v1/agent/conversations` · `/{id}` | Saved chats per person; deleting keeps the runs in the audit trail |
 | GET | `/health` | Server and database status |

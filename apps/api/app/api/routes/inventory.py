@@ -201,7 +201,7 @@ def imports(ctx: Current = Depends(current), db: Session = Depends(get_db)):
         select(SalesImport)
         .where(SalesImport.restaurant_id == ctx.restaurant.id)
         .order_by(SalesImport.created_at.desc())
-        .limit(20)
+        .limit(100)
     )
     return {"imports": [_import_out(r) for r in rows]}
 

@@ -54,3 +54,36 @@ export async function apiBlobUrl(path: string): Promise<string> {
   if (!response.ok) throw new ApiRequestError(response.status, "http_error", "Could not load the file.");
   return URL.createObjectURL(await response.blob());
 }
+
+/** POST that streams back one JSON event per line, calling onEvent as each arrives. */
+export async function apiStream(path: string, json: unknown, onEvent: (event: Record<string, unknown>) => void): Promise<void> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${session.get() ?? ""}` },
+      body: JSON.stringify(json),
+    });
+  } catch {
+    throw new ApiRequestError(0, "network_error", "Can't reach the server. It may be waking up; try again in a minute.");
+  }
+  if (!response.ok || !response.body) {
+    const data = await response.json().catch(() => null);
+    throw new ApiRequestError(response.status, data?.error?.code ?? "http_error", data?.error?.message ?? "Something went wrong.");
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let newline: number;
+    while ((newline = buffer.indexOf("\n")) >= 0) {
+      const line = buffer.slice(0, newline).trim();
+      buffer = buffer.slice(newline + 1);
+      if (line) onEvent(JSON.parse(line));
+    }
+  }
+  if (buffer.trim()) onEvent(JSON.parse(buffer));
+}

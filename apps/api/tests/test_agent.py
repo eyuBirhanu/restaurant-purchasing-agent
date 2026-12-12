@@ -187,3 +187,42 @@ def test_staff_cannot_get_manager_proposals(db, monkeypatch):
     r = db.scalar(select(Restaurant))
     _, actions = agent.chat(db, r, "kitchen@demo-bistro.test", "run the plan", role="staff")
     assert actions == []
+
+
+def test_conversation_is_saved_remembered_and_private(db, client, monkeypatch):
+    seen = []
+    real = gemini.generate
+
+    def fake(contents, config, reasoning=False):
+        seen.append(len(contents))
+        return gemini.AIResult(_resp(text="ok"), "fake-model", 10, 5, 1)
+
+    monkeypatch.setattr(gemini, "generate", fake)
+    monkeypatch.setattr(agent.types, "Content", lambda **kw: SimpleNamespace(**kw))
+    h = login(client)
+    first = client.post("/v1/agent/chat", json={"message": "How much chicken?"}, headers=h).json()
+    cid = first["conversation_id"]
+    client.post("/v1/agent/chat", json={"message": "and beef?", "conversation_id": cid}, headers=h)
+    assert seen == [1, 3]  # the second turn sees the first question and answer
+    listed = client.get("/v1/agent/conversations", headers=h).json()["conversations"]
+    assert [c["title"] for c in listed] == ["How much chicken?"]
+    msgs = client.get(f"/v1/agent/conversations/{cid}", headers=h).json()["messages"]
+    assert [m["role"] for m in msgs] == ["user", "agent", "user", "agent"]
+    staff = login(client, "kitchen@demo-bistro.test")
+    assert client.get(f"/v1/agent/conversations/{cid}", headers=staff).status_code == 404
+    assert client.delete(f"/v1/agent/conversations/{cid}", headers=h).status_code == 200
+    assert client.get("/v1/agent/conversations", headers=h).json()["conversations"] == []
+    assert db.query(AgentRun).count() == 2  # runs stay in the audit trail
+    del real
+
+
+def test_stream_sends_live_steps_then_the_result(db, client, monkeypatch):
+    import json
+
+    _script(monkeypatch, [("get_stock", {"item_name": "beef"})], "We have 30 kg.")
+    h = login(client)
+    with client.stream("POST", "/v1/agent/chat/stream", json={"message": "beef?"}, headers=h) as r:
+        events = [json.loads(line) for line in r.iter_lines() if line]
+    kinds = [e["type"] for e in events]
+    assert kinds[0] == "thinking" and "step" in kinds and "step_done" in kinds
+    assert kinds[-1] == "done" and events[-1]["result"]["reply"] == "We have 30 kg."

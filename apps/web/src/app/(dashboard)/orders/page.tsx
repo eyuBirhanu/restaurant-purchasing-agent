@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
 import { ShoppingCart } from "lucide-react";
 import { useApi } from "@/lib/use-api";
@@ -8,54 +7,44 @@ import { day, etb } from "@/lib/format";
 import type { Order } from "@/lib/types";
 import { PageHeader } from "@/components/layout/page-header";
 import { Card } from "@/components/ui/card";
-import { StatusBadge } from "@/components/ui/badge";
-import { EmptyState } from "@/components/ui/empty-state";
-import { ErrorNote, LoadingRows } from "@/components/ui/feedback";
-import { Table, Td, Th, THead } from "@/components/ui/table";
-import { cn } from "@/lib/cn";
+import { Badge, StatusBadge } from "@/components/ui/badge";
+import { DataTable, type Column } from "@/components/ui/data-table";
+import { ErrorNote } from "@/components/ui/feedback";
+import { FilterChips } from "@/components/ui/filter-chips";
 
 const FILTERS = [
   ["", "All"], ["awaiting_approval,approved", "Needs approval"], ["sent", "Sent"],
   ["partly_received,received", "Received"], ["closed", "Closed"], ["rejected", "Denied"],
 ] as const;
 
+function permission(o: Order) {
+  if (o.policy?.decision === "policy") return "Within rules";
+  if (o.policy?.decision) return `Manager: ${o.policy.decision}`;
+  if (o.status === "awaiting_approval") return (o.policy?.reasons ?? [])[0] ?? "Waiting";
+  return "-";
+}
+
+const COLUMNS: Column<Order>[] = [
+  { id: "number", header: "Order", sort: (o) => o.number, cell: (o) => <span className="font-medium text-brand-700">#{o.number} {o.is_emergency && <Badge tone="danger">emergency</Badge>}</span> },
+  { id: "supplier", header: "Supplier", sort: (o) => o.supplier.name, cell: (o) => o.supplier.name },
+  { id: "status", header: "Status", sort: (o) => o.status, cell: (o) => <StatusBadge status={o.status} /> },
+  { id: "delivery", header: "Delivery", sort: (o) => o.expected_delivery ?? "", hide: "sm", cell: (o) => <span className="text-slate-600">{day(o.expected_delivery)}</span> },
+  { id: "total", header: "Total", align: "right", sort: (o) => o.total, cell: (o) => etb(o.total) },
+  { id: "permission", header: "Permission", hide: "md", cell: (o) => <span className="text-xs text-slate-500">{permission(o)}</span> },
+];
+
 export default function OrdersPage() {
   const [filter, setFilter] = useState("");
   const { data, error, loading } = useApi<{ orders: Order[] }>(`/v1/orders?status=${filter}`);
   return (
     <>
-      <PageHeader title="Orders" description="Every purchase order, why it was made and who allowed it." />
-      <div className="mb-3 flex flex-wrap gap-1.5">
-        {FILTERS.map(([value, text]) => (
-          <button key={value} onClick={() => setFilter(value)}
-            className={cn("rounded-full px-3 py-1 text-xs font-medium ring-1", filter === value ? "bg-brand-600 text-white ring-brand-600" : "bg-white text-slate-600 ring-slate-200 hover:bg-slate-50")}>
-            {text}
-          </button>
-        ))}
-      </div>
+      <PageHeader title="Orders" description="Every purchase order, why it was made and who allowed it. Orders within your rules are sent automatically; the rest wait for you." />
       <ErrorNote message={error?.message} />
       <Card>
-        {loading ? <LoadingRows /> : !data?.orders.length ? (
-          <EmptyState icon={ShoppingCart} title="No orders here" description="The morning run creates orders when stock will run short." />
-        ) : (
-          <Table>
-            <THead><tr><Th>Order</Th><Th>Supplier</Th><Th>Status</Th><Th>Delivery</Th><Th className="text-right">Total</Th><Th className="hidden md:table-cell">Permission</Th></tr></THead>
-            <tbody>
-              {data.orders.map((o) => (
-                <tr key={o.id} className="hover:bg-slate-50">
-                  <Td><Link href={`/orders/${o.id}`} className="font-medium text-brand-700 hover:underline">#{o.number}</Link></Td>
-                  <Td>{o.supplier.name}</Td>
-                  <Td><StatusBadge status={o.status} /></Td>
-                  <Td className="text-slate-600">{day(o.expected_delivery)}</Td>
-                  <Td className="text-right tabular-nums">{etb(o.total)}</Td>
-                  <Td className="hidden text-xs text-slate-500 md:table-cell">
-                    {o.policy?.decision === "policy" ? "Within rules" : o.policy?.decision ? `Manager: ${o.policy.decision}` : o.status === "awaiting_approval" ? (o.policy?.reasons ?? [])[0] : "-"}
-                  </Td>
-                </tr>
-              ))}
-            </tbody>
-          </Table>
-        )}
+        <DataTable rows={data?.orders} loading={loading} columns={COLUMNS} rowId={(o) => o.id} rowHref={(o) => `/orders/${o.id}`}
+          searchText={(o) => `${o.number} ${o.supplier.name} ${o.status}`} searchPlaceholder="Search orders or suppliers"
+          toolbar={<FilterChips options={FILTERS} value={filter} onChange={setFilter} />} initialSort={{ id: "number", desc: true }}
+          empty={{ icon: ShoppingCart, title: "No orders here", description: "The morning run creates orders when stock will run short." }} />
       </Card>
     </>
   );

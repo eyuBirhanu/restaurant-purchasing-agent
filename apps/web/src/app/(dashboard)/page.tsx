@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { AlertTriangle, BadgeCheck, Boxes, CircleDollarSign, FileWarning, Mail, Play, ShoppingCart, Truck } from "lucide-react";
+import { AlertTriangle, BadgeCheck, Boxes, CircleDollarSign, FileWarning, Mail, ShoppingCart, Truck } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAction, useApi } from "@/lib/use-api";
 import { dateTime, day, etb, qty } from "@/lib/format";
@@ -14,7 +14,7 @@ import { Stat } from "@/components/ui/stat";
 import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
-import { ErrorNote, LoadingRows, Spinner } from "@/components/ui/feedback";
+import { ErrorNote, LoadingRows } from "@/components/ui/feedback";
 
 type Decision = { kind: "order" | "invoice" | "gap" | "reminder"; id: string; title: string; amount: number | null; detail: string };
 type Dashboard = {
@@ -51,9 +51,6 @@ export default function TodayPage() {
             <Button variant="secondary" size="sm" disabled={action.busy} onClick={() => trigger("/v1/agent/run-followup")}>
               <Truck className="size-3.5" /> Check late deliveries
             </Button>
-            <Button size="sm" disabled={action.busy} onClick={() => trigger("/v1/agent/run-morning")}>
-              {action.busy ? <Spinner /> : <Play className="size-3.5" />} Run morning planning now
-            </Button>
           </>
         )}
       />
@@ -70,10 +67,10 @@ export default function TodayPage() {
           <ErrorNote message={`Google: ${data.google.last_error}`} />
         )}
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Stat label="Disputed with suppliers" value={data ? etb(data.money.disputed_open) : "…"} hint="Overcharges found, not yet credited" icon={FileWarning} />
-          <Stat label="Recovered" value={data ? etb(data.money.recovered) : "…"} hint="Credits the suppliers issued" icon={BadgeCheck} />
-          <Stat label="Unexplained stock gaps" value={data ? etb(data.money.stock_gaps) : "…"} hint="From stock counts, awaiting a reason" icon={CircleDollarSign} />
-          <Stat label="Orders sent today" value={data ? String(data.counts.orders_sent_today) : "…"} hint={data ? `${data.counts.decisions} decision(s) waiting` : ""} icon={ShoppingCart} />
+          <Stat loading={!data} label="Disputed with suppliers" value={data ? etb(data.money.disputed_open) : ""} hint="Overcharges found, not yet credited" icon={FileWarning} />
+          <Stat loading={!data} label="Recovered" value={data ? etb(data.money.recovered) : ""} hint="Credits the suppliers issued" icon={BadgeCheck} />
+          <Stat loading={!data} label="Unexplained stock gaps" value={data ? etb(data.money.stock_gaps) : ""} hint="From stock counts, awaiting a reason" icon={CircleDollarSign} />
+          <Stat loading={!data} label="Orders sent today" value={data ? String(data.counts.orders_sent_today) : ""} hint={data ? `${data.counts.decisions} decision(s) waiting` : ""} icon={ShoppingCart} />
         </div>
 
         <div className="grid gap-4 lg:grid-cols-3">
