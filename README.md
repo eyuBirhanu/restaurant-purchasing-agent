@@ -13,7 +13,7 @@ An AI agent that does a restaurant purchasing manager's job, from sales to settl
 - **Smart stock counts**: suggests the 3 items most worth counting today.
 - **Budget-limited ordering**: when cash is short, keeps what runs out first and explains what was cut or postponed.
 - **Weekly owner report** every Monday: money disputed and recovered, stock gaps, orders, supplier reliability, AI cost.
-- **Works alongside you in chat**: ask questions, or tell it what to do ("approve order 2 once", "set the price rise limit to 10%", "order 10 kg tomatoes", "change the burger recipe to 120 g chicken"). Counts and waste are recorded at once; anything that sends, spends or changes rules shows a card you confirm, and the backend checks your rules again.
+- **Works alongside you in chat**: ask questions, or tell it what to do ("approve order 2 once", "set the price rise limit to 10%", "order 10 kg tomatoes", "change the burger recipe to 120 g chicken"). Every change it suggests (a count, waste, an order, a rule or a price) shows a card you confirm, and the backend checks your rules again.
 - **Easy to adjust**: change recipes, menu prices, agreed supplier prices, safety levels and pack sizes right on the screens (pencil icons), or ask the agent.
 - **Search anything with Ctrl+K**: items, orders, suppliers, invoices and dishes, plus quick actions and "ask the agent".
 - **Clean emails**: every email is sent as a designed HTML email with a Review button, plus a plain-text version.
@@ -33,6 +33,8 @@ An AI agent that does a restaurant purchasing manager's job, from sales to settl
 | Scheduler | GitHub Actions (07:00 and 15:00 East Africa Time) |
 
 ## Try the demo
+Full 20-minute path with chat prompts: **[Reviewer guide](docs/REVIEWER-GUIDE.md)**.
+
 The demo restaurant ("Demo Bistro", fictional) has 13 ingredients, 5 dishes, 4 weeks of sales and suppliers whose emails go to test inboxes.
 
 1. Sign in with the demo manager login (sent with the submission).
@@ -64,6 +66,7 @@ scripts/dev.sh          # Windows: scripts\dev.ps1  → http://localhost:3000
 Sign in as `manager@demo-bistro.test` with the `DEMO_PASSWORD` from `apps/api/.env`. Add a `GEMINI_API_KEY` for the AI features; Google sign-in and email need the OAuth setup in the [setup guide](docs/SETUP.md).
 
 ## Documentation
+- [Reviewer guide: test it in 20 minutes](docs/REVIEWER-GUIDE.md)
 - [Setup and hosting guide](docs/SETUP.md)
 - [Codebase architecture](docs/ARCHITECTURE.md)
 - [API routes](docs/API.md)
