@@ -304,7 +304,7 @@ export function ChatPanel() {
                       {messages.map((m, i) => (
                         m.role === "user" ? (
                           <div key={i} className="flex justify-end">
-                            <div className="max-w-[85%] rounded-2xl rounded-br-md bg-slate-900 px-3.5 py-2 text-sm text-white">{m.text}</div>
+                            <div className="max-w-[85%] rounded-2xl rounded-br-md bg-brand-600 px-3.5 py-2 text-sm text-white">{m.text}</div>
                           </div>
                         ) : (
                           <div key={i} className="flex gap-2.5">

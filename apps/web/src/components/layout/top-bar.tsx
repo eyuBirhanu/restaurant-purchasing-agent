@@ -29,7 +29,7 @@ function UserMenu() {
   return (
     <div className="relative" ref={ref}>
       <button onClick={() => setOpen((o) => !o)} className="flex items-center gap-1.5 rounded-md p-1 hover:bg-slate-100" aria-haspopup="menu" aria-expanded={open} aria-label="Account menu">
-        <span className="flex size-7 items-center justify-center rounded-full bg-slate-800 text-[11px] font-semibold text-white">{initials}</span>
+        <span className="flex size-7 items-center justify-center rounded-full bg-brand-600 text-[11px] font-semibold text-white">{initials}</span>
         <ChevronDown className="hidden size-3.5 text-slate-500 sm:block" aria-hidden />
       </button>
       {open && (

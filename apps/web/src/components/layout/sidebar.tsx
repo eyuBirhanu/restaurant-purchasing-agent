@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { Bot, ChevronsLeft, ChevronsRight } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useMe } from "@/components/auth";
-import { MOBILE_NAV, NAV, NAV_GROUPS, SETTINGS, isActive, type NavItem } from "./nav";
+import { MOBILE_NAV, NAV, NAV_GROUPS, isActive, type NavItem } from "./nav";
 
 const KEY = "rpa.sidebar.collapsed";
 
@@ -69,7 +69,6 @@ export function Sidebar() {
         })}
       </nav>
       <div className="space-y-0.5 border-t border-slate-200 p-2.5">
-        {ok(SETTINGS) && <NavLink item={SETTINGS} collapsed={collapsed} pathname={pathname} />}
         <button
           onClick={() => setCollapsed((c) => !c)}
           className={cn("flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-sm text-slate-500 hover:bg-slate-100", collapsed && "justify-center px-0")}

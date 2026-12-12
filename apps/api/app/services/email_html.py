@@ -13,7 +13,7 @@ MUTED = "#64748b"
 LINE = "#e2e8f0"
 
 
-def _inline(text: str) -> str:
+def _inline(text: str, bold: bool = True) -> str:
     """Escape, then turn links into anchors and 'Total: ...' style amounts into bold."""
     out, last = [], 0
     for m in URL.finditer(text):
@@ -23,7 +23,7 @@ def _inline(text: str) -> str:
         last = m.start() + len(url)
     out.append(html.escape(text[last:]))
     s = "".join(out)
-    return re.sub(r"(ETB [\d,]+(?:\.\d+)?)", r"<strong>\1</strong>", s)
+    return re.sub(r"(ETB [\d,]+(?:\.\d+)?)", r"<strong>\1</strong>", s) if bold else s
 
 
 def _button(url: str, label: str) -> str:
@@ -57,6 +57,13 @@ def render(subject: str, body: str, sender: str) -> str:
         if review and items:  # a link that belongs to the list item above it
             items[-1] = items[-1].replace(
                 "</td></tr>", f"<br>{_button(review.group(2), 'Review')}</td></tr>"
+            )
+            continue
+        if stripped.startswith("· ") and items:  # a detail line under the list item above
+            items[-1] = items[-1].replace(
+                "</td></tr>",
+                f'<div style="margin-top:4px;font-size:13px;color:{MUTED}">'
+                f"{_inline(stripped[2:], bold=False)}</div></td></tr>",
             )
             continue
         if review:

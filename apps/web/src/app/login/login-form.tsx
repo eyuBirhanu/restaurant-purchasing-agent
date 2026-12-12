@@ -14,6 +14,11 @@ const ERRORS: Record<string, string> = {
   not_registered: "That Google account isn't registered as an owner or manager.",
 };
 
+const DEMO = [
+  { role: "Manager", email: "manager@demo-bistro.test", can: "approves orders, rules and prices" },
+  { role: "Kitchen staff", email: "kitchen@demo-bistro.test", can: "records deliveries, counts and waste" },
+];
+
 export function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
@@ -67,7 +72,7 @@ export function LoginForm() {
             </label>
             <label className="block text-xs font-medium text-slate-600">
               Password
-              <input type="password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)}
+              <input id="password" type="password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)}
                 className="mt-1 h-9 w-full rounded-md border border-slate-300 px-3 text-sm focus:border-brand-600 focus:outline-none" />
             </label>
             <ErrorNote message={error} />
@@ -81,9 +86,23 @@ export function LoginForm() {
             Sign in with Google (owner)
           </a>
         </div>
-        <p className="mt-4 text-center text-xs text-slate-500">
-          Demo restaurant with fictional data. Kitchen staff can record deliveries and counts; only managers approve.
-        </p>
+        <div className="mt-4 rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
+          <p className="text-xs font-semibold text-slate-700">Demo accounts</p>
+          <p className="mt-0.5 text-xs text-slate-500">Fictional restaurant data. The password is in the email you received.</p>
+          <ul className="mt-3 space-y-2">
+            {DEMO.map((d) => (
+              <li key={d.email} className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-slate-800">{d.role}</p>
+                  <p className="truncate text-xs text-slate-600">{d.email}</p>
+                  <p className="text-xs text-slate-400">{d.can}</p>
+                </div>
+                <button type="button" onClick={() => { setEmail(d.email); document.getElementById("password")?.focus(); }}
+                  className="shrink-0 rounded-md px-2.5 py-1 text-xs font-medium text-brand-700 ring-1 ring-brand-200 hover:bg-brand-50">Use</button>
+              </li>
+            ))}
+          </ul>
+        </div>
       </div>
     </div>
   );

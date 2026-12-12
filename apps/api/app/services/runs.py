@@ -1,5 +1,6 @@
 """Scheduled runs: 07:00 planning and 15:00 late-delivery check. Safe to call twice."""
 
+import re
 import time
 from datetime import timedelta
 from decimal import Decimal
@@ -113,21 +114,33 @@ def morning_run(
             tool="policy engine",
         )
 
-    lines = [f"Good morning. Here is today's purchasing run for {restaurant.name}.", ""]
+    def n(count: int, word: str) -> str:
+        return f"{count} {word}{'' if count == 1 else 's'}"
+
+    lines = [f"Good morning. Here is today's purchasing run for {restaurant.name}."]
+    if held:
+        lines.append(
+            f"{n(len(held), 'order')} {'is' if len(held) == 1 else 'are'} waiting for you: "
+            "tap Review to approve or deny."
+        )
+    lines.append("")
     if sent:
-        lines.append(f"Sent automatically ({len(sent)}):")
+        lines.append(f"Sent to suppliers ({len(sent)})")
         lines += [
             f"- Order #{o.number} to {db.get(Supplier, o.supplier_id).name}, ETB {money(o.total):,}"
             for o in sent
         ]
         lines.append("")
     if held:
-        lines.append(f"Needs your decision ({len(held)}):")
+        lines.append(f"Needs your decision ({len(held)})")
         for o, why in held:
             lines.append(
                 f"- Order #{o.number} to {db.get(Supplier, o.supplier_id).name}, "
-                f"ETB {money(o.total):,}. Why: {why}"
+                f"ETB {money(o.total):,}"
             )
+            # one reason per line, so the owner sees at a glance what stopped it
+            for reason in re.split(r"(?<=\.)\s+(?=[A-Z])", why.strip()):
+                lines.append(f"  · {reason}")
             lines.append(f"  Review: {orders.approval_link(db, o)}")
         lines.append("")
     if failed:
@@ -148,7 +161,7 @@ def morning_run(
         lines.append("")
     lines.append("Opening a review link never approves anything; you confirm in the app.")
     subject = (
-        f"{len(sent)} order(s) sent, {len(held)} need you"
+        f"{n(len(sent), 'order')} sent, {len(held)} need{'s' if len(held) == 1 else ''} you"
         if (sent or held)
         else "No orders needed today"
     )

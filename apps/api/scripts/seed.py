@@ -155,7 +155,7 @@ def load(db: Session) -> Restaurant:
             User(
                 restaurant_id=r.id,
                 email=s.demo_manager_email.lower(),
-                name="Owner",
+                name="Eyu Birhanu",
                 role="manager",
                 password_hash=password,
             ),

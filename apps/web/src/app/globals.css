@@ -33,3 +33,11 @@ body {
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 .drawer-in { animation: drawer-in 200ms ease-out; }
 .fade-in { animation: fade-in 150ms ease-out; }
+
+/* Thin, quiet scrollbars everywhere (instead of the system's) */
+* { scrollbar-width: thin; scrollbar-color: #cbd5e1 transparent; }
+*::-webkit-scrollbar { width: 8px; height: 8px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; border: 2px solid transparent; background-clip: padding-box; }
+*::-webkit-scrollbar-thumb:hover { background: #94a3b8; border: 2px solid transparent; background-clip: padding-box; }
+*::-webkit-scrollbar-button { display: none; }
