@@ -73,7 +73,7 @@ export default function TodayPage() {
           <Stat loading={!data} label="Disputed with suppliers" value={data ? etb(data.money.disputed_open) : ""} hint="Overcharges found, not yet credited" icon={FileWarning} />
           <Stat loading={!data} label="Recovered" value={data ? etb(data.money.recovered) : ""} hint="Credits the suppliers issued" icon={BadgeCheck} />
           <Stat loading={!data} label="Unexplained stock gaps" value={data ? etb(data.money.stock_gaps) : ""} hint="From stock counts, awaiting a reason" icon={CircleDollarSign} />
-          <Stat loading={!data} label="Orders sent today" value={data ? String(data.counts.orders_sent_today) : ""} hint={data ? `${data.counts.decisions} decision(s) waiting` : ""} icon={ShoppingCart} />
+          <Stat loading={!data} label="Orders sent today" value={data ? String(data.counts.orders_sent_today) : ""} hint={data ? (data.counts.decisions === 0 ? "nothing waiting for you" : `${data.counts.decisions} ${data.counts.decisions === 1 ? "decision" : "decisions"} waiting`) : ""} icon={ShoppingCart} />
         </div>
 
         <div className="grid gap-4 lg:grid-cols-3">

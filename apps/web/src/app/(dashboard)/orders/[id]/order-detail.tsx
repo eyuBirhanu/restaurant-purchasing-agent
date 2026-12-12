@@ -233,7 +233,7 @@ export function OrderDetail() {
           const passed = order.policy.checks.filter((c) => c.ok);
           return (
             <Card>
-              <CardHeader title="Rule check" description={failed.length ? `${failed.length} rule(s) held this order · ${passed.length} passed` : `All ${passed.length} rules passed`} />
+              <CardHeader title="Rule check" description={failed.length ? `${failed.length === 1 ? "1 rule" : `${failed.length} rules`} held this order · ${passed.length} passed` : `All ${passed.length} rules passed`} />
               <ul className="divide-y divide-slate-100 text-sm">
                 {failed.map((c) => (
                   <li key={c.code + c.detail} className="flex items-start gap-2 px-5 py-2.5 text-slate-800">
@@ -243,7 +243,7 @@ export function OrderDetail() {
               </ul>
               {passed.length > 0 && (
                 <details className="border-t border-slate-100 px-5 py-2.5 text-sm">
-                  <summary className="cursor-pointer select-none text-slate-500 hover:text-slate-800">Show the {passed.length} rule(s) that passed</summary>
+                  <summary className="cursor-pointer select-none text-slate-500 hover:text-slate-800">Show the {passed.length === 1 ? "rule" : `${passed.length} rules`} that passed</summary>
                   <ul className="mt-2 space-y-1.5">
                     {passed.map((c) => <li key={c.code + c.detail} className="flex items-start gap-2 text-slate-600"><CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" aria-hidden />{c.detail}</li>)}
                   </ul>

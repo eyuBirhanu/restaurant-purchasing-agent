@@ -596,7 +596,7 @@ def dashboard(ctx: Current = Depends(current), db: Session = Depends(get_db)):
             .select_from(PurchaseOrder)
             .where(
                 PurchaseOrder.restaurant_id == rid,
-                PurchaseOrder.status == "sent",
+                PurchaseOrder.sent_at.is_not(None),  # sent today, even if delivered since
                 PurchaseOrder.order_date == today,
             )
         )

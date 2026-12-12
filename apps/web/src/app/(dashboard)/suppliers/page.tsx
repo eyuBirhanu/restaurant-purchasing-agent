@@ -34,7 +34,7 @@ export default function SuppliersPage() {
         <div className="grid gap-4 md:grid-cols-2">
           {data.suppliers.map((s) => (
             <Card key={s.id}>
-              <CardHeader title={s.name} description={`${s.email} · delivers in ${s.lead_time_days} day(s)`}
+              <CardHeader title={s.name} description={`${s.email} · delivers in ${s.lead_time_days} ${s.lead_time_days === 1 ? "day" : "days"}`}
                 action={<Badge tone={s.approved ? "ok" : "warn"}>{s.approved ? "approved" : "not approved"}</Badge>} />
               <div className="overflow-x-auto"><table className="w-full min-w-[420px] text-sm">
                 <thead className="text-xs text-slate-500"><tr><th className="px-5 py-2 text-left font-medium">Item</th><th className="py-2 text-right font-medium">Agreed</th><th className="px-5 py-2 text-right font-medium">Quoted today</th></tr></thead>

@@ -75,7 +75,7 @@ export function InvoiceDetail() {
           <div className="flex items-center gap-4 rounded-lg border border-amber-200 bg-amber-50 p-4">
             <AlertTriangle className="size-8 shrink-0 text-amber-500" aria-hidden />
             <div>
-              <p className="text-sm text-amber-900">Overbilled: {inv.findings?.filter((f) => f.amount > 0).length} line(s) don&apos;t match</p>
+              <p className="text-sm text-amber-900">Overbilled: {(() => { const n = inv.findings?.filter((f) => f.amount > 0).length ?? 0; return n === 1 ? "1 line doesn\u2019t match" : `${n} lines don\u2019t match`; })()}</p>
               <p className="text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">{etb(inv.disputed_total)}</p>
               <p className="text-xs text-amber-800">{credit?.status === "sent" ? "Credit requested; waiting for the supplier." : "Disputed until the supplier issues a credit."}</p>
             </div>
