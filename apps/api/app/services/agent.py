@@ -68,6 +68,8 @@ How purchasing problems are handled (follow this, don't improvise):
   order's link to upload it. Never offer a credit request that doesn't exist yet.
 - If an order's invoice already has a credit request sent or credited for goods billed but not
   delivered, the shortage is settled by that credit: don't offer a short-delivery note too.
+- A delivery arrived ("Green Valley came, only 4 kg tomatoes"): propose_record_delivery. Then
+  the invoice is checked by uploading its photo on the order's page.
 - Late delivery: propose_send_reminder.
 
 Answering well:
@@ -253,6 +255,26 @@ TOOLS = [
                 "for an invoice that was already checked; a short delivery is not a credit.",
                 {"invoice_number": S_},
                 ["invoice_number"],
+            ),
+            _fn(
+                "propose_record_delivery",
+                "Record what arrived on a delivery ('Green Valley came, only 4 kg tomatoes'). "
+                "Give order_number, or supplier_name when it has one delivery due. items: only "
+                "the items that differ from the order or that the person named; the rest count "
+                "as arrived in full, and the card shows every line before Confirm.",
+                {
+                    "order_number": ORDER_NO,
+                    "supplier_name": S_,
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {"item_name": S_, "quantity": N_},
+                            "required": ["item_name", "quantity"],
+                        },
+                    },
+                    "note": S_,
+                },
             ),
             _fn(
                 "propose_shortage_notice",
@@ -582,7 +604,7 @@ class Tools:
         }
 
 
-STAFF_PROPOSALS = {"propose_stock_count", "propose_waste"}
+STAFF_PROPOSALS = {"propose_stock_count", "propose_waste", "propose_record_delivery"}
 STAFF_TOOLS = [
     types.Tool(
         function_declarations=[

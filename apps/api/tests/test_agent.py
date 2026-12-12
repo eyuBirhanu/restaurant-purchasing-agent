@@ -380,3 +380,25 @@ def test_spend_question_uses_the_report_numbers(db):
     r = db.scalar(select(Restaurant))
     tools = agent.Tools(db, r, "owner", "manager", None)
     assert tools.get_weekly_report()["money"] == report.build(db, r)["money"]
+
+
+def test_staff_record_a_short_delivery_through_the_chat(db, client, monkeypatch, fake_mail):
+    r = db.scalar(select(Restaurant))
+    runs.morning_run(db, r, signals=Signals())
+    db.commit()
+    sent = db.scalar(select(PurchaseOrder).where(PurchaseOrder.status == "sent"))
+    first = sent.lines[0]
+    name = db.get(Item, first.item_id).name
+    args = {"order_number": sent.number, "items": [{"item_name": name, "quantity": 1}]}
+    _script(monkeypatch, [("propose_record_delivery", args)], "Please confirm.")
+    staff = login(client, "kitchen@demo-bistro.test")
+    res = client.post("/v1/agent/chat", json={"message": "delivery came"}, headers=staff).json()
+    assert res["actions"], res["steps"][0].get("result")
+    card = res["actions"][0]
+    assert any(f"{name}: 1 of" in d for d in card["details"])
+    db.refresh(sent)
+    assert sent.status == "sent"  # nothing changes before Confirm
+    done = client.post(f"/v1/agent/actions/{card['id']}/confirm", headers=staff).json()
+    assert done["status"] == "done", done
+    db.refresh(sent)
+    assert sent.status == "partly_received"

@@ -588,6 +588,66 @@ class Proposals:
             manager_only=False,
         )
 
+    def record_delivery(
+        self, order_number=None, supplier_name: str = "", items=None, note: str = ""
+    ) -> AgentAction:
+        """What arrived on a delivery. Items not mentioned are taken as arrived in full; the card
+        lists every line, so the person sees and confirms each amount."""
+        if order_number:
+            o = self.order(order_number)
+        else:
+            if not supplier_name:
+                raise Invalid("Which delivery: which supplier or order number?")
+            sup = self.supplier(supplier_name)
+            open_ = list(
+                self.db.scalars(
+                    select(PurchaseOrder).where(
+                        PurchaseOrder.restaurant_id == self.r.id,
+                        PurchaseOrder.supplier_id == sup.id,
+                        PurchaseOrder.status == "sent",
+                    )
+                )
+            )
+            if not open_:
+                raise Invalid(f"No order from {sup.name} is waiting for a delivery.")
+            if len(open_) > 1:
+                nums = ", ".join(f"#{x.number}" for x in open_)
+                raise Invalid(f"{sup.name} has several deliveries due ({nums}). Which order?")
+            o = open_[0]
+        if o.status != "sent":
+            state = o.status.replace("_", " ")
+            raise Invalid(f"Order #{o.number} is {state}; its delivery can't be recorded now.")
+        said = {}
+        for entry in items or []:
+            it = self.item(str(entry.get("item_name", "")))
+            said[it.id] = qty(_num(entry.get("quantity"), f"{it.name} amount"))
+        lines, details, short = {}, [], False
+        for line in o.lines:
+            it = self.db.get(Item, line.item_id)
+            got = said.pop(it.id, qty(line.quantity))
+            if got < 0:
+                raise Invalid(f"{it.name}: the amount can't be negative.")
+            lines[line.id] = float(got)
+            n = lambda d: f"{qty(d).normalize():f}"  # noqa: E731
+            if got == qty(line.quantity):
+                details.append(f"{it.name}: {n(got)} {it.unit} (as ordered)")
+            else:
+                short = short or got < qty(line.quantity)
+                details.append(f"{it.name}: {n(got)} of {n(line.quantity)} {it.unit}")
+        if said:
+            names = ", ".join(self.db.get(Item, i).name for i in said)
+            raise Invalid(f"{names} isn't on order #{o.number}.")
+        if short:
+            details.append("A short-delivery note to the supplier will be drafted for the manager.")
+        return self._make(
+            "record_delivery",
+            {"order_id": o.id, "lines": lines, "note": note[:200]},
+            f"Record the delivery for order #{o.number} from {self._sup_name(o)}",
+            details,
+            f"/orders/{o.id}",
+            manager_only=False,
+        )
+
     def shortage_notice(self, order_number) -> AgentAction:
         from app.services import orders
 

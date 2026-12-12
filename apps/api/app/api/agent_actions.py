@@ -202,6 +202,16 @@ def _run(db: Session, ctx: Current, a: AgentAction) -> str:
                 p["menu_item_id"], inv_routes.DishEdit(price=Decimal(str(p["price"]))), ctx, db
             )
             return f"Menu price saved: ETB {Decimal(str(p['price'])):,.0f}."
+        case "record_delivery":
+            body = order_routes.ReceiptBody(
+                lines={k: Decimal(str(v)) for k, v in p["lines"].items()},
+                note=p.get("note") or None,
+            )
+            out = order_routes.receive(p["order_id"], body, ctx, db)
+            short = out.get("shortage") or []
+            return f"Delivery recorded for order #{out['number']}" + (
+                "; a short-delivery note is ready for the manager." if short else "; stock updated."
+            )
         case "stock_count":
             from app.models import StockCount
             from app.services import counts

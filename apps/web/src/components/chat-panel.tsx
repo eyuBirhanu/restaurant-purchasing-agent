@@ -20,7 +20,7 @@ type Msg = { role: "user" | "agent"; text: string; run?: Run; actions?: AgentAct
 type LiveStep = { name: string; args: Record<string, unknown>; done: boolean; ok?: boolean };
 
 const MANAGER_EXAMPLES = ["What needs my decision?", "Why are we ordering chicken?", "Set the price rise limit to 10%", "Order 10 kg tomatoes"];
-const STAFF_EXAMPLES = ["Chicken count is 25 kg", "2 kg tomatoes spoiled", "How much beef do we have?"];
+const STAFF_EXAMPLES = ["Green Valley came, only 4 kg tomatoes", "Chicken count is 25 kg", "2 kg tomatoes spoiled"];
 
 /** The app's screens; a link anywhere else (a page the model made up) is shown as plain text. */
 const SCREENS = new Set(["", "orders", "plan", "stock", "invoices", "suppliers", "sales", "margins", "report", "activity", "settings"]);
