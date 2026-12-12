@@ -43,20 +43,20 @@ export function SettingsView() {
     if (!form) return;
     const { suppliers: _ignored, ...body } = form;
     void _ignored;
-    if (await act.run(() => api("/v1/policies", { method: "PUT", json: body }))) setSaved(true);
+    if (await act.run(() => api("/v1/policies", { method: "PUT", json: body }), "Rules saved")) setSaved(true);
   }
   async function toggleSupplier(id: string, approved: boolean) {
-    if (await act.run(() => api(`/v1/suppliers/${id}/approved`, { method: "PUT", json: { approved } }))) policies.reload();
+    if (await act.run(() => api(`/v1/suppliers/${id}/approved`, { method: "PUT", json: { approved } }), approved ? "Supplier approved" : "Supplier removed from the approved list")) policies.reload();
   }
   async function revoke(id: string) {
-    if (await act.run(() => api(`/v1/grants/${id}`, { method: "DELETE" }))) grants.reload();
+    if (await act.run(() => api(`/v1/grants/${id}`, { method: "DELETE" }), "Permission revoked")) grants.reload();
   }
   async function connect() {
     const r = await act.run(() => api<{ url: string }>("/v1/google/connect"));
     if (r) window.location.href = r.url;
   }
   async function disconnect() {
-    if (await act.run(() => api("/v1/google/disconnect", { method: "POST" }))) google.reload();
+    if (await act.run(() => api("/v1/google/disconnect", { method: "POST" }), "Google disconnected")) google.reload();
   }
 
   const num = (key: keyof Policies) => ({

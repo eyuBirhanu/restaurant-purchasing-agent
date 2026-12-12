@@ -13,14 +13,12 @@ from app.models import (
     AgentAction,
     Item,
     ItemSupplier,
-    MenuItem,
     OutboundEmail,
     PurchaseOrder,
-    RecipeLine,
     Supplier,
 )
 from app.services import mailer, orders
-from app.services.common import local_today, log, money, qty
+from app.services.common import local_today, money, qty
 from app.services.forecast import PlanLine
 from app.services.google import now
 
@@ -148,33 +146,32 @@ def _run(db: Session, ctx: Current, a: AgentAction) -> str:
             )
             return "Approved suppliers updated."
         case "recipe_change":
-            dish = db.get(MenuItem, p["menu_item_id"])
-            line = next((x for x in dish.recipe if x.item_id == p["item_id"]), None)
-            q = qty(p["quantity"])
-            if q == 0 and line:
-                dish.recipe.remove(line)
-            elif line:
-                line.quantity = q
-            elif q > 0:
-                dish.recipe.append(RecipeLine(item_id=p["item_id"], quantity=q))
-            log(db, r.id, "manager", "recipe_changed", f"{ctx.user.name}: {a.title}.")
-            db.commit()
+            inv_routes.edit_recipe(
+                p["menu_item_id"],
+                inv_routes.RecipeEdit(item_id=p["item_id"], quantity=Decimal(str(p["quantity"]))),
+                ctx,
+                db,
+            )
             return "Recipe updated."
         case "item_change":
-            item = db.get(Item, p["item_id"])
-            if "safety_stock" in p:
-                item.safety_stock = qty(p["safety_stock"])
-            if "pack_size" in p:
-                item.pack_size = qty(p["pack_size"])
-            log(db, r.id, "manager", "item_changed", f"{ctx.user.name}: {a.title}.")
-            db.commit()
+            inv_routes.edit_item(
+                p["item_id"],
+                inv_routes.ItemEdit(
+                    safety_stock=p.get("safety_stock"), pack_size=p.get("pack_size")
+                ),
+                ctx,
+                db,
+            )
             return "Item updated."
         case "price_change":
             price = db.get(ItemSupplier, p["item_supplier_id"])
-            price.agreed_price = money(p["price"])
-            price.unit_price = money(p["price"])
-            log(db, r.id, "manager", "price_changed", f"{ctx.user.name}: {a.title}.")
-            db.commit()
+            inv_routes.edit_price(
+                price.supplier_id,
+                price.item_id,
+                inv_routes.PriceEdit(agreed_price=Decimal(str(p["price"]))),
+                ctx,
+                db,
+            )
             return "Agreed price updated."
         case "send_credit_request":
             order_routes.send_credit(p["invoice_id"], ctx, db)

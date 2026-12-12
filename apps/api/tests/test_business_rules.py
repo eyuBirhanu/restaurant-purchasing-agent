@@ -394,3 +394,38 @@ def test_short_cash_keeps_most_urgent_items_and_explains_the_rest(db, fake_mail)
         assert c["why"] and (name not in ordered or ordered[name] == D(str(c["to"])))
     summary = next(e for e in fake_mail if e.kind == "summary")
     assert "Cash available today is ETB 10,500.00" in summary.body
+
+
+def test_manager_edits_recipes_items_and_prices_staff_cannot(db, client):
+    from app.models import ItemSupplier, MenuItem
+
+    h, staff = login(client), login(client, "kitchen@demo-bistro.test")
+    dishes = {d["dish"]: d for d in client.get("/v1/margins", headers=h).json()["dishes"]}
+    burger = dishes["Chicken burger"]
+    chicken = next(i for i in burger["ingredients"] if i["item"] == "Chicken")
+    body = {"item_id": chicken["item_id"], "quantity": 0.12}
+    url = f"/v1/menu/{burger['id']}/recipe"
+    assert client.put(url, json=body, headers=staff).status_code == 403
+    assert client.put(url, json=body, headers=h).status_code == 200
+    after = {d["dish"]: d for d in client.get("/v1/margins", headers=h).json()["dishes"]}
+    assert after["Chicken burger"]["cost"] < burger["cost"]
+
+    item = db.get(Item, chicken["item_id"])
+    r = client.patch(f"/v1/items/{item.id}", json={"safety_stock": 6, "pack_size": 2}, headers=h)
+    assert r.status_code == 200 and len(r.json()["changed"]) == 2
+    db.refresh(item)
+    assert float(item.safety_stock) == 6 and float(item.pack_size) == 2
+    bad = client.patch(f"/v1/items/{item.id}", json={"pack_size": 0}, headers=h)
+    assert bad.status_code == 422
+
+    p = db.scalar(select(ItemSupplier).where(ItemSupplier.item_id == item.id))
+    r = client.patch(
+        f"/v1/suppliers/{p.supplier_id}/prices/{item.id}", json={"agreed_price": 700}, headers=h
+    )
+    assert r.status_code == 200
+    db.refresh(p)
+    assert float(p.agreed_price) == 700
+    dish = db.get(MenuItem, burger["id"])
+    assert client.patch(f"/v1/menu/{dish.id}", json={"price": 450}, headers=h).status_code == 200
+    db.refresh(dish)
+    assert float(dish.price) == 450

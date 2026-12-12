@@ -35,10 +35,20 @@ def register_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, exc: RequestValidationError):
-        return JSONResponse(
-            _body(request, "validation_error", "The request data is invalid.", exc.errors()),
-            status_code=422,
+        details = [
+            {
+                "field": ".".join(str(x) for x in e.get("loc", ())[1:]) or "body",
+                "message": str(e.get("msg", "invalid")),
+            }
+            for e in exc.errors()
+        ]
+        first = details[0] if details else None
+        message = (
+            f"{first['field'].replace('_', ' ').capitalize()}: {first['message'].lower()}."
+            if first
+            else "The request data is invalid."
         )
+        return JSONResponse(_body(request, "validation_error", message, details), status_code=422)
 
     @app.exception_handler(Exception)
     async def unexpected(request: Request, exc: Exception):

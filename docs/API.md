@@ -37,4 +37,7 @@ All `/v1` routes need `Authorization: Bearer <token>` from `POST /v1/auth/login`
 | GET | `/v1/margins` | Food cost and margin per dish, now and if today's quotes are accepted |
 | GET · POST | `/v1/reports/weekly` · `/send` | Weekly owner report; email it now (M) |
 | POST | `/v1/agent/actions/{id}/confirm` · `/cancel` | Confirm or cancel an action the agent proposed in chat (same checks as the screens) |
+| PATCH | `/v1/items/{id}` | Safety stock, pack size, main supplier (M) |
+| PATCH · PUT | `/v1/menu/{id}` · `/v1/menu/{id}/recipe` | Menu price; one recipe line, 0 removes it (M) |
+| PATCH | `/v1/suppliers/{id}/prices/{item_id}` | Agreed price (M) |
 | GET | `/health` | Server and database status |

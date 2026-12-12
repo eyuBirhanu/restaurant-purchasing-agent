@@ -53,6 +53,7 @@ def dish_costs(
             parts.append(
                 {
                     "item": item.name,
+                    "item_id": item.id,
                     "quantity": float(line.quantity),
                     "unit": item.unit,
                     "price": float(money(price)),
@@ -63,6 +64,7 @@ def dish_costs(
         out.append(
             {
                 "dish": dish.name,
+                "id": dish.id,
                 "price": float(dish.price),
                 "cost": float(money(cost)),
                 "food_cost_pct": float(pct.quantize(Decimal("0.1"))),

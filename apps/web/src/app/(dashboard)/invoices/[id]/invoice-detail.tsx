@@ -42,11 +42,11 @@ export function InvoiceDetail() {
         await api(`/v1/invoices/${id}/credit`, { method: "PATCH", json: { subject, body } });
       }
       return api<Invoice>(`/v1/invoices/${id}/credit/send`, { method: "POST" });
-    });
+    }, "Credit request emailed to the supplier");
     if (r) { setData(r); setDraft(null); }
   }
   async function markCredited() {
-    const r = await send.run(() => api<Invoice>(`/v1/invoices/${id}/credit/received`, { method: "POST" }));
+    const r = await send.run(() => api<Invoice>(`/v1/invoices/${id}/credit/received`, { method: "POST" }), "Marked as credited: money recovered");
     if (r) setData(r);
   }
 

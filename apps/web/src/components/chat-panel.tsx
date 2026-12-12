@@ -9,6 +9,7 @@ import type { AgentAction, ChatResult, Run } from "@/lib/types";
 import { cn } from "@/lib/cn";
 import { Spinner } from "@/components/ui/feedback";
 import { useMe } from "@/components/auth";
+import { toast } from "@/components/ui/toast";
 
 type Msg = { role: "user" | "agent"; text: string; run?: Run; actions?: AgentAction[] };
 
@@ -46,7 +47,8 @@ function ActionCard({ action, canConfirm, onChange, onNavigate }: {
     try {
       const a = await api<AgentAction>(`/v1/agent/actions/${action.id}/${what}`, { method: "POST" });
       onChange(a);
-      if (a.status === "done") notifyDataChanged();
+      if (a.status === "done") { notifyDataChanged(); toast(a.result ?? "Done."); }
+      if (a.status === "failed") toast(a.result ?? "Not done.", "error");
     } catch (e) {
       setError(e instanceof ApiRequestError ? e.message : "Something went wrong.");
     } finally {

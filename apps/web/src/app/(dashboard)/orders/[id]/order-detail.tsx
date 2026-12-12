@@ -40,22 +40,23 @@ export function OrderDetail() {
   const editable = isManager && ["draft", "awaiting_approval", "approved"].includes(order.status);
 
   async function decide(body: DecisionBody) {
-    const r = await decision.run(() => api<{ order: Order; sent: number[] }>(`/v1/orders/${id}/decision`, { method: "POST", json: body }));
+    const r = await decision.run(() => api<{ order: Order; sent: number[] }>(`/v1/orders/${id}/decision`, { method: "POST", json: body }),
+      (x) => x.order.status === "rejected" ? `Order #${x.order.number} denied` : x.order.status === "sent" ? `Order #${x.order.number} approved and emailed to ${x.order.supplier.name}` : `Order #${x.order.number} approved`);
     if (r) setData(r.order);
   }
   async function retry() {
-    const r = await decision.run(() => api<{ order: Order }>(`/v1/orders/${id}/retry-send`, { method: "POST" }));
+    const r = await decision.run(() => api<{ order: Order }>(`/v1/orders/${id}/retry-send`, { method: "POST" }), (x) => x.order.status === "sent" ? "Order emailed" : "Tried again");
     if (r) setData(r.order);
   }
   async function saveEdit() {
     if (!editing) return;
-    const r = await edit.run(() => api<Order>(`/v1/orders/${id}/lines`, { method: "PATCH", json: { line_id: editing.line, quantity: Number(editing.value) } }));
+    const r = await edit.run(() => api<Order>(`/v1/orders/${id}/lines`, { method: "PATCH", json: { line_id: editing.line, quantity: Number(editing.value) } }), "Quantity saved");
     if (r) { setData(r); setEditing(null); }
   }
   async function confirmReceipt(e: React.FormEvent) {
     e.preventDefault();
     const body = Object.fromEntries(lines.map((l) => [l.id, Number(received[l.id] ?? l.quantity)]));
-    const r = await receipt.run(() => api<Order>(`/v1/orders/${id}/receipt`, { method: "POST", json: { lines: body } }));
+    const r = await receipt.run(() => api<Order>(`/v1/orders/${id}/receipt`, { method: "POST", json: { lines: body } }), "Delivery recorded; stock updated");
     if (r) setData(r);
   }
   async function uploadInvoice(file: File) {

@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { AuthGate } from "@/components/auth";
 import { ChatPanel } from "@/components/chat-panel";
 import { MobileNav, Sidebar } from "@/components/layout/sidebar";
+import { Toaster } from "@/components/ui/toast";
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -14,6 +15,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </main>
           <MobileNav />
           <ChatPanel />
+          <Toaster />
         </div>
       </AuthGate>
     </Suspense>

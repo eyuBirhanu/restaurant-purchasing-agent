@@ -7,6 +7,7 @@ import { useAction, useApi } from "@/lib/use-api";
 import { dateTime, day, etb, qty } from "@/lib/format";
 import type { Order, Run } from "@/lib/types";
 import { useMe } from "@/components/auth";
+import { GettingStarted } from "@/components/getting-started";
 import { PageHeader } from "@/components/layout/page-header";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Stat } from "@/components/ui/stat";
@@ -37,7 +38,7 @@ export default function TodayPage() {
   const isManager = user.role === "manager";
 
   async function trigger(path: string) {
-    if (await action.run(() => api<Run>(path, { method: "POST" }))) reload();
+    if (await action.run(() => api<Run>(path, { method: "POST" }), "Run finished: see the steps below")) reload();
   }
 
   return (
@@ -57,6 +58,7 @@ export default function TodayPage() {
         )}
       />
       <div className="space-y-4">
+        <GettingStarted manager={isManager} />
         <ErrorNote message={error?.message ?? action.error} />
         {data && !data.google.connected && isManager && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">

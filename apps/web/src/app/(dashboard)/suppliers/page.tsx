@@ -8,15 +8,19 @@ import { Card, CardHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorNote, LoadingRows } from "@/components/ui/feedback";
+import { InlineNumber } from "@/components/ui/inline-number";
+import { useMe } from "@/components/auth";
+import { api } from "@/lib/api";
 
 type Supplier = { id: string; name: string; email: string; lead_time_days: number; approved: boolean;
-  prices: { item: string; unit: string; quoted: number; agreed: number }[] };
+  prices: { item: string; item_id: string; unit: string; quoted: number; agreed: number }[] };
 
 export default function SuppliersPage() {
+  const { user } = useMe();
   const { data, error, loading } = useApi<{ suppliers: Supplier[] }>("/v1/suppliers");
   return (
     <>
-      <PageHeader title="Suppliers" description="Agreed prices are what the invoice check compares against. Quoted prices above them are flagged." />
+      <PageHeader title="Suppliers" description="Agreed prices are what the invoice check compares against. Quoted prices above them are flagged. Click the pencil to change an agreed price." />
       <ErrorNote message={error?.message} />
       {loading ? <Card><LoadingRows /></Card> : !data?.suppliers.length ? (
         <Card><EmptyState icon={Truck} title="No suppliers" description="Suppliers appear here once added." /></Card>
@@ -34,7 +38,11 @@ export default function SuppliersPage() {
                     return (
                       <tr key={p.item} className="border-t border-slate-100">
                         <td className="px-5 py-2">{p.item}</td>
-                        <td className="py-2 text-right tabular-nums">{etb(p.agreed)}/{p.unit}</td>
+                        <td className="py-2 text-right tabular-nums">
+                          <InlineNumber value={p.agreed} display={<>{etb(p.agreed)}/{p.unit}</>} label={`${p.item} agreed price`} min={0.01}
+                            editable={user.role === "manager"} success={`${p.item} from ${s.name}: agreed price saved`} suffix="ETB"
+                            onSave={(v) => api(`/v1/suppliers/${s.id}/prices/${p.item_id}`, { method: "PATCH", json: { agreed_price: v } })} />
+                        </td>
                         <td className="px-5 py-2 text-right tabular-nums">{etb(p.quoted)} {rise > 0.05 && <Badge tone="danger">+{rise.toFixed(1)}%</Badge>}</td>
                       </tr>
                     );

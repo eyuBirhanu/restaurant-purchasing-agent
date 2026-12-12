@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorNote, LoadingRows } from "@/components/ui/feedback";
 import { Table, Td, Th, THead } from "@/components/ui/table";
+import { InlineNumber } from "@/components/ui/inline-number";
 
 type Item = { id: string; name: string; unit: string; category: string; on_hand: number; safety_stock: number;
   pack_size: number; unit_cost: number; supplier: string | null; low: boolean };
@@ -40,7 +41,7 @@ export default function StockPage() {
       const r = await act.run(() => api<Count>("/v1/counts", { method: "POST", json: { item_id: itemId, counted: Number(value) } }));
       if (r) setResult(r);
     } else {
-      const r = await act.run(() => api("/v1/movements", { method: "POST", json: { item_id: itemId, quantity: Number(value), reason: "waste" } }));
+      const r = await act.run(() => api("/v1/movements", { method: "POST", json: { item_id: itemId, quantity: Number(value), reason: "waste" } }), "Waste recorded");
       if (r) setResult(null);
     }
     setValue("");
@@ -49,7 +50,7 @@ export default function StockPage() {
     suggested.reload();
   }
   async function resolve(id: string, reason: string) {
-    if (await act.run(() => api(`/v1/counts/${id}/resolve`, { method: "POST", json: { reason } }))) counts.reload();
+    if (await act.run(() => api(`/v1/counts/${id}/resolve`, { method: "POST", json: { reason } }), "Gap explained")) counts.reload();
   }
 
   return (
@@ -130,19 +131,28 @@ export default function StockPage() {
       </div>
 
       <Card className="mt-4">
-        <CardHeader title="Stock levels" />
+        <CardHeader title="Stock levels" description={user.role === "manager" ? "Click the pencil to change an item's safety level or pack size. The next plan uses the new values." : undefined} />
         {items.loading ? <LoadingRows rows={8} /> : !items.data?.items.length ? (
           <EmptyState icon={Boxes} title="No items" description="Items appear here once added." />
         ) : (
           <Table>
-            <THead><tr><Th>Item</Th><Th className="hidden sm:table-cell">Category</Th><Th className="text-right">In stock</Th><Th className="text-right">Safety level</Th><Th className="hidden text-right sm:table-cell">Cost</Th><Th className="hidden md:table-cell">Supplier</Th></tr></THead>
+            <THead><tr><Th>Item</Th><Th className="hidden sm:table-cell">Category</Th><Th className="text-right">In stock</Th><Th className="text-right">Safety level</Th><Th className="hidden text-right sm:table-cell">Pack</Th><Th className="hidden text-right sm:table-cell">Cost</Th><Th className="hidden md:table-cell">Supplier</Th></tr></THead>
             <tbody>
               {items.data.items.map((i) => (
                 <tr key={i.id}>
                   <Td className="font-medium">{i.name} {i.low && <Badge tone="warn">low</Badge>}</Td>
                   <Td className="hidden capitalize text-slate-500 sm:table-cell">{i.category}</Td>
                   <Td className="text-right tabular-nums">{qty(i.on_hand, i.unit)}</Td>
-                  <Td className="text-right tabular-nums text-slate-500">{qty(i.safety_stock, i.unit)}</Td>
+                  <Td className="text-right tabular-nums text-slate-500">
+                    <InlineNumber value={i.safety_stock} display={qty(i.safety_stock, i.unit)} label={`${i.name} safety level`} editable={user.role === "manager"}
+                      success={`${i.name}: safety level saved`} suffix={i.unit}
+                      onSave={(v) => api(`/v1/items/${i.id}`, { method: "PATCH", json: { safety_stock: v } })} />
+                  </Td>
+                  <Td className="hidden text-right tabular-nums text-slate-500 sm:table-cell">
+                    <InlineNumber value={i.pack_size} display={qty(i.pack_size, i.unit)} label={`${i.name} pack size`} editable={user.role === "manager"} min={0.001}
+                      success={`${i.name}: pack size saved`} suffix={i.unit}
+                      onSave={(v) => api(`/v1/items/${i.id}`, { method: "PATCH", json: { pack_size: v } })} />
+                  </Td>
                   <Td className="hidden text-right tabular-nums sm:table-cell">{etb(i.unit_cost)}/{i.unit}</Td>
                   <Td className="hidden text-slate-600 md:table-cell">{i.supplier}</Td>
                 </tr>

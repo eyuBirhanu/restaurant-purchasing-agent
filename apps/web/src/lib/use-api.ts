@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "@/components/ui/toast";
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiRequestError } from "./api";
 
@@ -38,15 +39,17 @@ export function useApi<T>(path: string | null) {
   return { data, error, loading: loading && !data, reload, setData };
 }
 
-/** Runs a mutation with a busy flag and a readable error. */
+/** Runs a mutation with a busy flag, a readable error and an optional success message. */
 export function useAction() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const run = useCallback(async <T,>(fn: () => Promise<T>): Promise<T | null> => {
+  const run = useCallback(async <T,>(fn: () => Promise<T>, success?: string | ((result: T) => string)): Promise<T | null> => {
     setBusy(true);
     setError(null);
     try {
-      return await fn();
+      const result = await fn();
+      if (success) toast(typeof success === "string" ? success : success(result));
+      return result;
     } catch (e) {
       setError(e instanceof ApiRequestError ? e.message : "Something went wrong.");
       return null;

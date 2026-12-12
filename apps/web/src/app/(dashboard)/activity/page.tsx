@@ -27,7 +27,7 @@ export default function ActivityPage() {
   const act = useAction();
 
   async function sendReminder(id: string) {
-    if (await act.run(() => api(`/v1/emails/${id}/send`, { method: "POST" }))) { emails.reload(); feed.reload(); }
+    if (await act.run(() => api(`/v1/emails/${id}/send`, { method: "POST" }), "Email sent")) { emails.reload(); feed.reload(); }
   }
 
   return (

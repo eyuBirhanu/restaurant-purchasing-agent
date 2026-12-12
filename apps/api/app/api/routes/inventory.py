@@ -249,6 +249,7 @@ def suppliers(ctx: Current = Depends(current), db: Session = Depends(get_db)):
                 "prices": [
                     {
                         "item": db.get(Item, p.item_id).name,
+                        "item_id": p.item_id,
                         "unit": db.get(Item, p.item_id).unit,
                         "quoted": S.f(p.unit_price),
                         "agreed": S.f(p.agreed_price),
@@ -295,3 +296,164 @@ def dish_margins(ctx: Current = Depends(current), db: Session = Depends(get_db))
         q = quoted[d["dish"]]
         d["quoted_cost"], d["quoted_food_cost_pct"] = q["cost"], q["food_cost_pct"]
     return {"target_food_cost_pct": S.f(ctx.restaurant.target_food_cost_pct), "dishes": agreed}
+
+
+# ----- editing (manager only). The chat's confirm cards call these same functions. -----
+
+
+class ItemEdit(BaseModel):
+    safety_stock: Decimal | None = Field(default=None, ge=0, le=100000)
+    pack_size: Decimal | None = Field(default=None, gt=0, le=100000)
+    preferred_supplier_id: str | None = None
+
+
+@router.patch("/items/{item_id}")
+def edit_item(
+    item_id: str, body: ItemEdit, ctx: Current = Depends(manager), db: Session = Depends(get_db)
+):
+    item = _item(db, ctx, item_id)
+    changes = []
+    if body.safety_stock is not None and qty(body.safety_stock) != qty(item.safety_stock):
+        changes.append(
+            f"safety stock {qty(item.safety_stock).normalize():f} → "
+            f"{qty(body.safety_stock).normalize():f} {item.unit}"
+        )
+        item.safety_stock = qty(body.safety_stock)
+    if body.pack_size is not None and qty(body.pack_size) != qty(item.pack_size):
+        changes.append(
+            f"pack size {qty(item.pack_size).normalize():f} → "
+            f"{qty(body.pack_size).normalize():f} {item.unit}"
+        )
+        item.pack_size = qty(body.pack_size)
+    if body.preferred_supplier_id and body.preferred_supplier_id != item.preferred_supplier_id:
+        sells = db.scalar(
+            select(ItemSupplier).where(
+                ItemSupplier.item_id == item.id,
+                ItemSupplier.supplier_id == body.preferred_supplier_id,
+            )
+        )
+        if not sells:
+            raise AppError(422, "invalid", "That supplier doesn't sell this item.")
+        changes.append(f"main supplier → {db.get(Supplier, body.preferred_supplier_id).name}")
+        item.preferred_supplier_id = body.preferred_supplier_id
+    if changes:
+        log(
+            db,
+            ctx.restaurant.id,
+            "manager",
+            "item_changed",
+            f"{ctx.user.name} changed {item.name}: {', '.join(changes)}.",
+        )
+    db.commit()
+    return {"ok": True, "changed": changes}
+
+
+def _dish(db: Session, ctx: Current, menu_item_id: str) -> MenuItem:
+    dish = db.get(MenuItem, menu_item_id)
+    if not dish or dish.restaurant_id != ctx.restaurant.id:
+        raise AppError(404, "not_found", "Dish not found.")
+    return dish
+
+
+class DishEdit(BaseModel):
+    price: Decimal = Field(gt=0, le=1000000)
+
+
+@router.patch("/menu/{menu_item_id}")
+def edit_dish(
+    menu_item_id: str,
+    body: DishEdit,
+    ctx: Current = Depends(manager),
+    db: Session = Depends(get_db),
+):
+    dish = _dish(db, ctx, menu_item_id)
+    old = Decimal(dish.price)
+    dish.price = body.price
+    log(
+        db,
+        ctx.restaurant.id,
+        "manager",
+        "menu_price_changed",
+        f"{ctx.user.name} changed the {dish.name} price: ETB {old:,.2f} → ETB {body.price:,.2f}.",
+    )
+    db.commit()
+    return {"ok": True}
+
+
+class RecipeEdit(BaseModel):
+    item_id: str
+    quantity: Decimal = Field(ge=0, le=1000)  # per portion; 0 removes the ingredient
+
+
+@router.put("/menu/{menu_item_id}/recipe")
+def edit_recipe(
+    menu_item_id: str,
+    body: RecipeEdit,
+    ctx: Current = Depends(manager),
+    db: Session = Depends(get_db),
+):
+    from app.models import RecipeLine
+
+    dish, item = _dish(db, ctx, menu_item_id), _item(db, ctx, body.item_id)
+    line = next((x for x in dish.recipe if x.item_id == item.id), None)
+    q = qty(body.quantity)
+    old = f"{qty(line.quantity).normalize():f} {item.unit}" if line else "not used"
+    if q == 0:
+        if not line:
+            return {"ok": True}
+        if len(dish.recipe) == 1:
+            raise AppError(422, "invalid", "A dish needs at least one ingredient.")
+        dish.recipe.remove(line)
+    elif line:
+        line.quantity = q
+    else:
+        dish.recipe.append(RecipeLine(item_id=item.id, quantity=q))
+    new = f"{q.normalize():f} {item.unit}" if q else "removed"
+    log(
+        db,
+        ctx.restaurant.id,
+        "manager",
+        "recipe_changed",
+        f"{ctx.user.name} changed the {dish.name} recipe: {item.name} {old} → {new} per portion.",
+    )
+    db.commit()
+    return {"ok": True}
+
+
+class PriceEdit(BaseModel):
+    agreed_price: Decimal = Field(gt=0, le=10000000)
+
+
+@router.patch("/suppliers/{supplier_id}/prices/{item_id}")
+def edit_price(
+    supplier_id: str,
+    item_id: str,
+    body: PriceEdit,
+    ctx: Current = Depends(manager),
+    db: Session = Depends(get_db),
+):
+    from app.services.common import money
+
+    item = _item(db, ctx, item_id)
+    p = db.scalar(
+        select(ItemSupplier).where(
+            ItemSupplier.item_id == item.id, ItemSupplier.supplier_id == supplier_id
+        )
+    )
+    sup = db.get(Supplier, supplier_id)
+    if not p or not sup or sup.restaurant_id != ctx.restaurant.id:
+        raise AppError(404, "not_found", "Price not found.")
+    old = money(p.agreed_price)
+    p.agreed_price = money(body.agreed_price)
+    if Decimal(p.unit_price) < Decimal(p.agreed_price):
+        p.unit_price = p.agreed_price  # a quote below the new agreed price would be stale
+    log(
+        db,
+        ctx.restaurant.id,
+        "manager",
+        "price_changed",
+        f"{ctx.user.name} set the agreed price of {item.name} from {sup.name}: "
+        f"ETB {old:,} → ETB {money(body.agreed_price):,} per {item.unit}.",
+    )
+    db.commit()
+    return {"ok": True}
