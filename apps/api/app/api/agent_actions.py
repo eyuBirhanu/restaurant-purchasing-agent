@@ -65,7 +65,10 @@ def _run(db: Session, ctx: Current, a: AgentAction) -> str:
     match a.kind:
         case "order_decision":
             body = order_routes.DecisionBody(
-                mode=p["mode"], hours=p.get("hours"), max_amount=p.get("max_amount")
+                mode=p["mode"],
+                hours=p.get("hours"),
+                max_amount=p.get("max_amount"),
+                expected_version=p.get("version"),  # the order the card showed, or nothing
             )
             out = order_routes.order_decision(p["order_id"], body, ctx, db)
             o = out["order"]

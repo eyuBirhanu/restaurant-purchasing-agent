@@ -56,8 +56,12 @@ def order(db: Session, o: PurchaseOrder, full: bool = False) -> dict:
             for line in o.lines
         ]
         from app.models import OutboundEmail
-        from app.services.orders import shortage_lines
+        from app.services.orders import price_changes, shortage_lines
 
+        data["price_changes"] = [
+            {k: (f(v) if k in ("agreed", "new") else v) for k, v in x.items()}
+            for x in price_changes(db, o)
+        ]
         data["shortage"] = [
             {
                 k: (f(v) if k in ("ordered", "received", "missing", "value") else v)

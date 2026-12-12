@@ -40,6 +40,37 @@ def morning_run(
     run = _start(db, restaurant, "morning_check", run_key)
     if run is None:
         return db.scalar(select(AgentRun).where(AgentRun.run_key == run_key))
+    # A new plan replaces the previous plan's undecided orders, so each need has one decision.
+    stale = list(
+        db.scalars(
+            select(PurchaseOrder).where(
+                PurchaseOrder.restaurant_id == restaurant.id,
+                PurchaseOrder.status.in_(("draft", "awaiting_approval")),
+                PurchaseOrder.run_key.like("morning:%"),
+                PurchaseOrder.run_key != run_key,
+                PurchaseOrder.is_emergency.is_(False),
+            )
+        )
+    )
+    for old in stale:
+        old.status = "superseded"
+        log(
+            db,
+            restaurant.id,
+            "agent",
+            "order_superseded",
+            f"Order #{old.number} was replaced by the new plan; it was never sent.",
+            run_id=run.id,
+            order_id=old.id,
+        )
+    if stale:
+        _step(
+            run,
+            "replace_old_plan",
+            "Replaced undecided orders from the earlier plan: "
+            + ", ".join(f"#{o.number}" for o in stale)
+            + ".",
+        )
     if signals is None:
         signals = live_signals(restaurant, today, today + timedelta(days=7))
     holidays = {d: n for d, n in signals.holidays.items() if today < d <= today + timedelta(days=7)}

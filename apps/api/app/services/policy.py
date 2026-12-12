@@ -11,10 +11,13 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models import ApprovalGrant, ItemSupplier, PurchaseOrder, Restaurant, Supplier
-from app.services.common import money
+from app.services.common import local_today, money
 from app.services.google import now
 
 LIMIT_CODES = {"single_order_limit", "daily_spend_limit"}
+# What a broad permission ("this task", "until a time") may waive. Never an unapproved supplier,
+# an emergency order or automatic sending turned off: those need "approve once" on that order.
+WAIVABLE = LIMIT_CODES | {"price_rise"}
 
 
 @dataclass
@@ -102,9 +105,12 @@ def evaluate(
         rise = (Decimal(line.unit_price) - Decimal(price.agreed_price)) / Decimal(
             price.agreed_price
         )
-        rise_pct = (rise * 100).quantize(Decimal("0.1"))
+        exact = rise * 100  # compare exactly; round only for the message
+        rise_pct = exact.quantize(Decimal("0.1"))
+        if exact > max_rise and rise_pct <= max_rise:
+            rise_pct = exact.quantize(Decimal("0.01"))
         name = line.calculation.get("item_name", "item")
-        if rise_pct > max_rise:
+        if exact > max_rise:
             check(
                 "price_rise",
                 False,
@@ -150,6 +156,9 @@ def gate(db: Session, restaurant: Restaurant, order: PurchaseOrder, today: date)
     )
     if once:
         return GateDecision(True, "once", once, "Approved once by the manager.")
+    codes = {c["code"] for c in result.reasons}
+    if not codes <= WAIVABLE:  # supplier not approved, emergency, auto-send off: once only
+        return GateDecision(False, "held", None, " ".join(c["detail"] for c in result.reasons))
     if order.run_key:
         task = db.scalar(
             _active(base, at).where(
@@ -168,7 +177,6 @@ def gate(db: Session, restaurant: Restaurant, order: PurchaseOrder, today: date)
     )
     if window:
         return GateDecision(True, "window", window, "Approved until a set time.")
-    codes = {c["code"] for c in result.reasons}
     if codes <= LIMIT_CODES:
         always = db.scalar(
             _active(base, at).where(
@@ -207,3 +215,37 @@ def grant(
     db.add(g)
     db.flush()
     return g
+
+
+def covered_by(
+    db: Session,
+    restaurant: Restaurant,
+    order: PurchaseOrder,
+    mode: str,
+    max_amount: Decimal | None = None,
+) -> list[PurchaseOrder]:
+    """Other held orders a new broad permission on `order` would also send, so the person
+    sees them before confirming. Mirrors gate(): only orders held for waivable reasons."""
+    if mode not in ("task", "window", "always"):
+        return []
+    today = local_today(restaurant)
+    out = []
+    for o in db.scalars(
+        select(PurchaseOrder).where(
+            PurchaseOrder.restaurant_id == restaurant.id,
+            PurchaseOrder.status == "awaiting_approval",
+            PurchaseOrder.id != order.id,
+        )
+    ):
+        if mode == "task" and (not order.run_key or o.run_key != order.run_key):
+            continue
+        if mode in ("window", "always") and o.supplier_id != order.supplier_id:
+            continue
+        codes = {c["code"] for c in evaluate(db, restaurant, o, today).reasons}
+        allowed = LIMIT_CODES if mode == "always" else WAIVABLE
+        if not codes or not codes <= allowed:
+            continue
+        if mode == "always" and Decimal(o.total) > Decimal(max_amount or order.total):
+            continue
+        out.append(o)
+    return sorted(out, key=lambda x: x.number)

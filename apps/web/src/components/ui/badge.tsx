@@ -26,6 +26,6 @@ const statusTone: Record<string, Tone> = {
 };
 
 export function StatusBadge({ status }: { status: string }) {
-  const text = status === "awaiting_approval" ? "needs approval" : label(status);
+  const text = status === "awaiting_approval" ? "needs approval" : status === "superseded" ? "replaced by newer plan" : label(status);
   return <Badge tone={statusTone[status] ?? "neutral"}>{text}</Badge>;
 }

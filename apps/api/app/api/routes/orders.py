@@ -43,6 +43,8 @@ class DecisionBody(BaseModel):
     hours: int | None = Field(default=None, ge=1, le=72)
     max_amount: Decimal | None = Field(default=None, gt=0)
     note: str | None = None
+    # The version the person looked at. If the order changed since, nothing is decided.
+    expected_version: int | None = None
 
 
 def decide(db: Session, ctx: Current, order: PurchaseOrder, body: DecisionBody) -> dict:
@@ -50,6 +52,14 @@ def decide(db: Session, ctx: Current, order: PurchaseOrder, body: DecisionBody) 
         raise AppError(422, "bad_mode", "Unknown permission mode.")
     if order.status not in ("awaiting_approval", "approved", "draft"):
         raise AppError(409, "already_decided", f"Order #{order.number} is already {order.status}.")
+    if body.expected_version is not None and body.expected_version != order.version:
+        raise AppError(
+            409,
+            "order_changed",
+            f"Order #{order.number} changed since you looked at it. The total is now "
+            f"ETB {money(order.total):,}. Please review it again.",
+        )
+    others = policy.covered_by(db, ctx.restaurant, order, body.mode, body.max_amount)
     g = policy.grant(
         db, ctx.restaurant, order, body.mode, ctx.user.email, body.hours, body.max_amount, body.note
     )
@@ -73,18 +83,7 @@ def decide(db: Session, ctx: Current, order: PurchaseOrder, body: DecisionBody) 
         order.status = "rejected"
         db.commit()
         return {"order": S.order(db, order), "sent": []}
-    targets = [order]
-    if body.mode in ("task", "window", "always"):  # the permission may cover other held orders
-        targets += [
-            o
-            for o in db.scalars(
-                select(PurchaseOrder).where(
-                    PurchaseOrder.restaurant_id == ctx.restaurant.id,
-                    PurchaseOrder.status == "awaiting_approval",
-                    PurchaseOrder.id != order.id,
-                )
-            )
-        ]
+    targets = [order, *others]  # exactly the orders the person was shown
     sent = []
     for o in targets:
         decision = orders.try_send(db, ctx.restaurant, o, "manager")
@@ -104,6 +103,30 @@ def order_decision(
     db: Session = Depends(get_db),
 ):
     return decide(db, ctx, _order(db, ctx, order_id), body)
+
+
+@router.get("/orders/{order_id}/decision-preview")
+def decision_preview(
+    order_id: str,
+    mode: str,
+    max_amount: Decimal | None = None,
+    ctx: Current = Depends(manager),
+    db: Session = Depends(get_db),
+):
+    """Which other held orders a broad permission would also send (shown before Confirm)."""
+    order = _order(db, ctx, order_id)
+    others = policy.covered_by(db, ctx.restaurant, order, mode, max_amount)
+    return {
+        "also": [
+            {
+                "number": o.number,
+                "supplier": db.get(Supplier, o.supplier_id).name,
+                "total": S.f(o.total),
+            }
+            for o in others
+        ],
+        "total": S.f(order.total + sum((o.total for o in others), 0)),
+    }
 
 
 @router.post("/orders/{order_id}/retry-send")

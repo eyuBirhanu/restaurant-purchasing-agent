@@ -24,7 +24,9 @@ from app.services.sales_import import usage_for_sales
 HISTORY_DAYS = 28
 TREND_LIMIT = Decimal("0.20")
 RAIN_THRESHOLD = 60
-OPEN_STATUSES = ("approved", "sent", "partly_received")
+# Only orders the supplier actually received count as incoming. An approved order that failed
+# to send, or one still awaiting a decision, is not stock on its way.
+OPEN_STATUSES = ("sent", "partly_received")
 
 
 def daily_usage(db: Session, restaurant_id: str, today: date) -> dict[str, dict[date, Decimal]]:

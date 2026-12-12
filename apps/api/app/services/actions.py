@@ -77,6 +77,8 @@ class Proposals:
     def __init__(
         self, db: Session, restaurant: Restaurant, user_email: str, role: str, run_id: str | None
     ):
+        self.edited: set[str] = set()  # orders changed in this reply
+        self.decided: set[str] = set()  # orders with a decision card in this reply
         self.db, self.r, self.user, self.role, self.run_id = (
             db,
             restaurant,
@@ -175,7 +177,36 @@ class Proposals:
             for x in o.lines
         ]
         details += [f"Held because: {r}" for r in (o.policy_result or {}).get("reasons", [])]
-        params = {"order_id": o.id, "mode": mode}
+        from app.services import orders as order_service
+        from app.services import policy
+
+        if mode != "deny":
+            details += [
+                f"Approving makes ETB {x['new']:,}/{x['unit']} the new agreed price "
+                f"for {x['item']}."
+                for x in order_service.price_changes(self.db, o)
+            ]
+            also = policy.covered_by(
+                self.db,
+                self.r,
+                o,
+                mode,
+                _num(max_amount, "Amount") if max_amount is not None else None,
+            )
+            if also:
+                details.append(
+                    "Also sends: "
+                    + ", ".join(
+                        f"#{x.number} {self._sup_name(x)} (ETB {money(x.total):,})" for x in also
+                    )
+                )
+        if o.id in self.edited:
+            raise Invalid(
+                f"Confirm the change to order #{o.number} first. After that I'll show the new "
+                "total for a separate approval."
+            )
+        params = {"order_id": o.id, "mode": mode, "version": o.version, "total": float(o.total)}
+        self.decided.add(o.id)
         extra = ""
         if mode == "window":
             params["hours"] = int(hours or 8)
@@ -197,10 +228,16 @@ class Proposals:
         o = self.order(order_number)
         if o.status not in ("draft", "awaiting_approval", "approved"):
             raise Invalid(f"Order #{o.number} was already sent; it can't be edited.")
+        if o.id in self.decided:
+            raise Invalid(
+                f"An approval for order #{o.number} is already waiting. Change the order first, "
+                "then approve the new total separately."
+            )
         it = self.item(item_name)
         line = next((x for x in o.lines if x.item_id == it.id), None)
         if not line:
             raise Invalid(f"Order #{o.number} has no {it.name}.")
+        self.edited.add(o.id)
         q = qty(_num(quantity, "Quantity"))
         new_total = money(
             Decimal(o.total) + (q - Decimal(line.quantity)) * Decimal(line.unit_price)

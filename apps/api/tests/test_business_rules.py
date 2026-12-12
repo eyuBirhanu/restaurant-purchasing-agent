@@ -13,6 +13,7 @@ from app.models import (
     PurchaseOrder,
     Restaurant,
     StockMovement,
+    Supplier,
 )
 from app.services import forecast, invoices, orders, policy, runs, sales_import
 from app.services.common import local_today
@@ -445,3 +446,79 @@ def test_search_finds_items_orders_and_suppliers_staff_sees_less(db, client):
     staff_merk = client.get("/v1/search?q=merkato", headers=staff).json()["results"]
     assert {r["type"] for r in staff_merk} == {"order"}
     assert client.get("/v1/search?q=a", headers=h).json()["results"] == []
+
+
+# ----- Phase 1: money and approvals (independent review findings) -----
+
+
+def _held(db):
+    return db.scalar(select(PurchaseOrder).where(PurchaseOrder.status == "awaiting_approval"))
+
+
+def test_stale_approval_is_refused_after_an_edit(db, client, fake_mail):
+    """A person approves the order they saw; if it changed since, nothing is sent."""
+    _morning(db)
+    held, h = _held(db), login(client)
+    seen = held.version
+    oil = next(x for x in held.lines if x.calculation.get("item_name") == "Cooking oil")
+    edit = client.patch(
+        f"/v1/orders/{held.id}/lines", json={"line_id": oil.id, "quantity": 20}, headers=h
+    )
+    assert edit.status_code == 200
+    r = client.post(
+        f"/v1/orders/{held.id}/decision",
+        json={"mode": "once", "expected_version": seen},
+        headers=h,
+    )
+    assert r.status_code == 409 and "changed since you looked" in r.json()["error"]["message"]
+    assert db.query(OutboundEmail).filter_by(order_id=held.id).count() == 0
+    # the rule check was redone for the edited order: 15 kg chicken + 20 L oil = ETB 14,670
+    assert edit.json()["total"] == 14670
+    assert any("14,670" in c["detail"] for c in edit.json()["policy"]["checks"])
+
+
+def test_broad_permission_never_covers_an_unapproved_supplier_or_emergency(db, fake_mail):
+    _morning(db)
+    r = restaurant(db)
+    held = _held(db)
+    supplier = db.get(Supplier, held.supplier_id)
+    supplier.approved = False
+    db.flush()
+    for mode in ("task", "window"):
+        policy.grant(db, r, held, mode, "owner", hours=8)
+        assert not policy.gate(db, r, held, local_today(r)).allowed, mode
+    held.is_emergency = True
+    supplier.approved = True
+    assert not policy.gate(db, r, held, local_today(r)).allowed  # emergency: approve once only
+    policy.grant(db, r, held, "once", "owner")
+    assert policy.gate(db, r, held, local_today(r)).via == "once"
+
+
+def test_planning_twice_replaces_the_undecided_order(db, client, fake_mail):
+    _morning(db)
+    first = _held(db)
+    runs.morning_run(db, restaurant(db), signals=Signals(), force_key="morning:x:manual:2")
+    db.refresh(first)
+    assert first.status == "superseded"
+    assert db.query(PurchaseOrder).filter_by(status="awaiting_approval").count() == 1
+
+
+def test_price_rise_is_compared_exactly(db):
+    _morning(db)
+    r = restaurant(db)
+    held = _held(db)
+    oil = next(x for x in held.lines if x.calculation.get("item_name") == "Cooking oil")
+    for price, ok in (("230.99", True), ("231.00", True), ("231.01", False), ("231.08", False)):
+        oil.unit_price = D(price)
+        checks = policy.evaluate(db, r, held, local_today(r)).checks
+        price_ok = all(c["ok"] for c in checks if c["code"] == "price_rise")
+        assert price_ok is ok, price
+
+
+def test_approval_card_tells_the_new_agreed_price(db, monkeypatch):
+    from app.services.actions import Proposals
+
+    _morning(db)
+    a = Proposals(db, restaurant(db), "owner", "manager", None).order_decision(2, "once")
+    assert any("new agreed price for Cooking oil" in d for d in a.details)
+    assert a.params["version"] == _held(db).version

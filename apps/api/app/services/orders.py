@@ -13,6 +13,7 @@ from app.models import (
     ApprovalLink,
     GoodsReceipt,
     Item,
+    ItemSupplier,
     OrderLine,
     PurchaseOrder,
     Restaurant,
@@ -225,6 +226,10 @@ def edit_line(
     order.version += 1  # any earlier "allow once" approval no longer matches
     if order.status == "approved":
         order.status = "awaiting_approval"
+    db.flush()
+    order.policy_result = policy.evaluate(
+        db, restaurant, order, local_today(restaurant)
+    ).as_dict() | {"decision": "edited"}
     log(
         db,
         restaurant.id,
@@ -236,6 +241,29 @@ def edit_line(
         by=by,
     )
     return order
+
+
+def price_changes(db: Session, order: PurchaseOrder) -> list[dict]:
+    """Lines priced differently from the agreement. Sending the order accepts the new price
+    as the agreed one (margins.accept_prices), so the person is told before approving."""
+    out = []
+    for line in order.lines:
+        p = db.scalar(
+            select(ItemSupplier).where(
+                ItemSupplier.item_id == line.item_id, ItemSupplier.supplier_id == order.supplier_id
+            )
+        )
+        if p and money(p.agreed_price) != money(line.unit_price):
+            item = db.get(Item, line.item_id)
+            out.append(
+                {
+                    "item": item.name,
+                    "unit": item.unit,
+                    "agreed": money(p.agreed_price),
+                    "new": money(line.unit_price),
+                }
+            )
+    return out
 
 
 def shortage_lines(db: Session, order: PurchaseOrder) -> list[dict]:
