@@ -6,6 +6,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import AgentRun, PurchaseOrder, Restaurant, Supplier
@@ -20,7 +21,11 @@ def _start(db: Session, restaurant: Restaurant, trigger: str, run_key: str) -> A
         return None
     run = AgentRun(restaurant_id=restaurant.id, trigger=trigger, run_key=run_key, steps=[])
     db.add(run)
-    db.flush()
+    try:
+        db.commit()  # saved first: a second run at the same moment stops here, not mid-way
+    except IntegrityError:
+        db.rollback()
+        return None
     return run
 
 
@@ -131,6 +136,7 @@ def morning_run(
             reason=f"Stock will run short before the next delivery: {names}.",
         )
         decision = orders.try_send(db, restaurant, order, "agent", run_id=run.id)
+        db.commit()  # each supplier's email is saved as sent before the next one goes out
         if order.status == "sent":
             sent.append(order)
         elif order.status == "awaiting_approval":

@@ -1,6 +1,6 @@
 """Outgoing email. Every message is stored first; its idempotency key means never twice."""
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.models import OutboundEmail, Restaurant
@@ -61,6 +61,20 @@ def send(db: Session, restaurant: Restaurant, email: OutboundEmail) -> OutboundE
     """Sends a stored email once. Raises MailError if it could not be sent."""
     if email.status == "sent":
         return email
+    # Claim the email in the database before calling Gmail. On Postgres a second sender waits
+    # for the first one's transaction, then sees the email is no longer a draft and stops.
+    db.flush()  # keep any edits made just before sending
+    claimed = db.execute(
+        update(OutboundEmail)
+        .where(OutboundEmail.id == email.id, OutboundEmail.status.in_(("draft", "failed")))
+        .values(status="sending")
+        .execution_options(synchronize_session=False)
+    ).rowcount
+    db.refresh(email)
+    if not claimed:
+        if email.status == "sent":
+            return email
+        raise MailError("This email is already being sent.")
     try:
         email.provider_id = transport(db, restaurant, email)
     except MailError as exc:

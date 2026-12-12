@@ -664,3 +664,37 @@ def test_two_restaurants_can_use_the_same_sale_id(db):
             )
         )
     db.flush()  # no unique-constraint error
+
+
+# ----- Phase 4: email reliability -----
+
+
+def test_an_email_is_sent_only_once(db, fake_mail):
+    from app.services import mailer
+
+    r = restaurant(db)
+    email = mailer.draft(db, r, "once:1", "summary", "x@example.test", "Hi", "Body")
+    mailer.send(db, r, email)
+    mailer.send(db, r, email)
+    assert len(fake_mail) == 1 and email.status == "sent"
+
+
+def test_an_email_being_sent_elsewhere_is_not_sent_again(db, fake_mail):
+    from app.services import mailer
+
+    r = restaurant(db)
+    email = mailer.draft(db, r, "once:2", "summary", "x@example.test", "Hi", "Body")
+    email.status = "sending"  # another worker claimed it
+    db.flush()
+    with pytest.raises(mailer.MailError):
+        mailer.send(db, r, email)
+    assert fake_mail == []
+
+
+def test_one_restaurant_failing_does_not_stop_the_morning_run(db, client, monkeypatch):
+    def boom(db, r, **kw):
+        raise RuntimeError("weather down")
+
+    monkeypatch.setattr(runs, "morning_run", boom)
+    res = client.post("/cron/morning-check", headers={"X-Cron-Secret": "cron-test"})
+    assert res.status_code == 200 and res.json()["runs"][0]["error"] == "RuntimeError"
