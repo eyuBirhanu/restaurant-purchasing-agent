@@ -21,6 +21,8 @@ An AI agent that does a restaurant purchasing manager's job, from sales to settl
 
 **Live:** https://brain3.eyubirhanu.site · **API health:** https://api.brain3.eyubirhanu.site/health
 
+![An order held by the owner's spending rules, with the reason and the five permission modes](docs/screenshots/held-order.png)
+
 | Part | Technology |
 |---|---|
 | Web app | React with Next.js 16, TypeScript, Tailwind CSS (Vercel) |
