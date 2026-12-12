@@ -67,6 +67,8 @@ How purchasing problems are handled (follow this, don't improvise):
   the invoice photo is checked on the order's page does a credit request exist; then
   propose_send_credit_request sends it. If no invoice was checked yet, say so and point to the
   order's link to upload it. Never offer a credit request that doesn't exist yet.
+- If an order's invoice already has a credit request sent or credited for goods billed but not
+  delivered, the shortage is settled by that credit: don't offer a short-delivery note too.
 - Late delivery: propose_send_reminder."""
 
 
@@ -462,8 +464,21 @@ class Tools:
                 }
                 for x in orders.shortage_lines(self.db, o)
             ],
-            "invoice_checked": self.db.scalar(select(Invoice.id).where(Invoice.order_id == o.id))
-            is not None,
+            "invoices": [
+                {
+                    "number": inv.invoice_number,
+                    "status": inv.status,
+                    "disputed_etb": float(inv.disputed_total),
+                    "credit_request": (
+                        self.db.scalar(
+                            select(CreditRequest.status).where(CreditRequest.invoice_id == inv.id)
+                        )
+                        or "none"
+                    ),
+                    "link": f"/invoices/{inv.id}",
+                }
+                for inv in self.db.scalars(select(Invoice).where(Invoice.order_id == o.id))
+            ],
         }
 
     def get_rules(self) -> dict:

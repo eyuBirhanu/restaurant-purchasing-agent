@@ -135,7 +135,6 @@ export function InvoiceDetail() {
               {isManager && credit.status === "draft" && <Button onClick={approveAndSend} disabled={send.busy}><Send className="size-4" /> Approve and send to {inv.supplier}</Button>}
               {isManager && credit.status === "sent" && (
                 <div className="flex flex-wrap items-center gap-3">
-                  <Button variant="secondary" onClick={approveAndSend} disabled={send.busy}>Send again</Button>
                   <Button onClick={markCredited} disabled={send.busy}><BadgeCheck className="size-4" /> Supplier issued the credit</Button>
                 </div>
               )}

@@ -75,7 +75,9 @@ def order(db: Session, o: PurchaseOrder, full: bool = False) -> dict:
             .first()
         )
         data["shortage_notice"] = (
-            {"id": note.id, "status": note.status, "sent_at": note.sent_at} if note else None
+            {"id": note.id, "status": note.status, "sent_at": note.sent_at, "detail": note.error}
+            if note
+            else None
         )
         receipt = db.query(GoodsReceipt).filter(GoodsReceipt.order_id == o.id).first()
         data["receipt"] = (

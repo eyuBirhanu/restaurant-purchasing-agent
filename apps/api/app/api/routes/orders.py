@@ -10,7 +10,7 @@ from app.api import serialize as S
 from app.core.auth import Current, current, manager
 from app.core.db import get_db
 from app.core.errors import AppError
-from app.models import CreditRequest, Invoice, PurchaseOrder, Supplier
+from app.models import CreditRequest, Invoice, OutboundEmail, PurchaseOrder, Supplier
 from app.services import invoices, mailer, orders, policy, stockout
 from app.services.common import log, money
 
@@ -274,12 +274,15 @@ def send_credit(invoice_id: str, ctx: Current = Depends(manager), db: Session = 
     email = mailer.draft(
         db, ctx.restaurant, f"credit:{c.id}", "credit_request", supplier.email, c.subject, c.body
     )
+    if email.status != "sent":  # a retry after a failed send uses the text approved now
+        email.subject, email.body, email.to_address = c.subject, c.body, supplier.email
     try:
         mailer.send(db, ctx.restaurant, email)
     except mailer.MailError as exc:
         db.commit()
         raise AppError(502, "send_failed", str(exc)) from exc
     c.status, c.sent_at, c.gmail_message_id = "sent", email.sent_at, email.provider_id
+    _retire_shortage_note(db, ctx, invoice)
     log(
         db,
         ctx.restaurant.id,
@@ -292,6 +295,35 @@ def send_credit(invoice_id: str, ctx: Current = Depends(manager), db: Session = 
     )
     db.commit()
     return S.invoice(db, invoice, full=True)
+
+
+def _retire_shortage_note(db: Session, ctx: Current, invoice: Invoice) -> None:
+    """The credit asks for money back for goods billed but not delivered. A short-delivery
+    note asking for the same goods would claim them twice, so it is withdrawn."""
+    covers = any(
+        "billed but not delivered" in p for f in (invoice.findings or []) for p in f["problems"]
+    )
+    if not covers or not invoice.order_id:
+        return
+    note = db.scalar(
+        select(OutboundEmail).where(
+            OutboundEmail.order_id == invoice.order_id,
+            OutboundEmail.kind == "shortage",
+            OutboundEmail.status.in_(("draft", "failed")),
+        )
+    )
+    if note:
+        note.status = "withdrawn"
+        note.error = f"Covered by the credit request for invoice {invoice.invoice_number}."
+        log(
+            db,
+            ctx.restaurant.id,
+            "agent",
+            "shortage_note_withdrawn",
+            f"The short-delivery note for this order was withdrawn: the credit request for "
+            f"invoice {invoice.invoice_number} already covers the missing goods.",
+            invoice_id=invoice.id,
+        )
 
 
 @router.post("/invoices/{invoice_id}/credit/received")

@@ -3,6 +3,7 @@
 from datetime import timedelta
 from decimal import Decimal as D
 
+import pytest
 from sqlalchemy import select
 
 from app.models import (
@@ -522,3 +523,93 @@ def test_approval_card_tells_the_new_agreed_price(db, monkeypatch):
     a = Proposals(db, restaurant(db), "owner", "manager", None).order_decision(2, "once")
     assert any("new agreed price for Cooking oil" in d for d in a.details)
     assert a.params["version"] == _held(db).version
+
+
+# ----- Phase 2: invoices and credits -----
+
+
+def _line(desc, q, unit, price, total=None):
+    return ExtractedLine(
+        description=desc, quantity=q, unit=unit, unit_price=price, line_total=total or q * price
+    )
+
+
+def _rest():  # oil and rice billed correctly, so only chicken is in question
+    return [_line("Sunflower oil", 20, "L", 220), _line("Rice", 25, "kg", 120)]
+
+
+def test_split_lines_are_added_up_per_item(db, monkeypatch):
+    """17 kg arrived; two chicken lines of 10 kg each = 3 kg billed but not delivered."""
+    data = _merkato_invoice([_line("Chicken", 10, "kg", 650), _line("Chicken", 10, "kg", 650)])
+    data.lines += _rest()
+    data.total = sum(x.line_total for x in data.lines)
+    invoice, _ = _check(db, monkeypatch, data)
+    assert invoice.disputed_total == D("1950.00") and invoice.status == "disputed"
+
+
+def test_inflated_line_total_is_disputed(db, monkeypatch):
+    data = _merkato_invoice([_line("Chicken", 17, "kg", 650, total=12000)] + _rest())
+    data.total = sum(x.line_total for x in data.lines)
+    invoice, _ = _check(db, monkeypatch, data)
+    assert invoice.disputed_total == D("950.00")  # 12,000 billed − 17 × 650
+
+
+@pytest.mark.parametrize("case", ["empty", "blank line", "unknown unit", "other supplier"])
+def test_unreadable_or_odd_invoices_go_to_review_and_never_close(db, monkeypatch, case):
+    lines = {
+        "empty": [],
+        "blank line": [_line("", 2, "kg", 100)] + _rest(),
+        "unknown unit": [_line("Chicken", 17, "cases", 650)] + _rest(),
+        "other supplier": [_line("Chicken", 17, "kg", 650)] + _rest(),
+    }[case]
+    data = _merkato_invoice(lines or [_line("x", 1, "kg", 1)])
+    data.lines, data.total = lines, sum(x.line_total for x in lines)
+    if case == "other supplier":
+        data.supplier_name = "Addis Butchery"
+    invoice, _ = _check(db, monkeypatch, data)
+    assert invoice.status == "review" and invoice.review_notes, case
+    assert db.get(PurchaseOrder, invoice.order_id).status != "closed"
+
+
+def test_received_goods_are_billed_only_once_across_invoices(db, monkeypatch):
+    first = _merkato_invoice([_line("Chicken", 17, "kg", 650)] + _rest(), number="A-1")
+    second = _merkato_invoice([_line("Chicken", 17, "kg", 650)], number="A-2")
+    _check(db, monkeypatch, first)
+    again, _ = _check(db, monkeypatch, second)
+    assert again.disputed_total == D("11050.00")  # the same 17 kg billed a second time
+
+
+def test_unnumbered_invoices_are_each_checked(db, monkeypatch):
+    first, d1 = _check(db, monkeypatch, _merkato_invoice(number=""))
+    second, d2 = _check(db, monkeypatch, _merkato_invoice(number=""))
+    assert not d1 and not d2 and first.id != second.id
+    assert second.invoice_number.startswith("no number")
+
+
+def test_credit_retry_sends_edited_text_and_withdraws_the_shortage_note(
+    db, client, monkeypatch, fake_mail
+):
+    from app.services import mailer
+
+    invoice, _ = _check(db, monkeypatch, _merkato_invoice())
+    db.commit()
+    h = login(client)
+    monkeypatch.setattr(
+        mailer, "transport", lambda *a: (_ for _ in ()).throw(mailer.MailError("offline"))
+    )
+    assert client.post(f"/v1/invoices/{invoice.id}/credit/send", headers=h).status_code == 502
+    edit = {"subject": "Updated request", "body": "Please credit ETB 4,150."}
+    assert (
+        client.patch(f"/v1/invoices/{invoice.id}/credit", json=edit, headers=h).status_code == 200
+    )
+    sent = []
+    monkeypatch.setattr(mailer, "transport", lambda db, r, e: sent.append(e) or "ok")
+    assert client.post(f"/v1/invoices/{invoice.id}/credit/send", headers=h).status_code == 200
+    assert sent[0].subject == "Updated request"
+    note = db.scalar(
+        select(OutboundEmail).where(
+            OutboundEmail.order_id == invoice.order_id, OutboundEmail.kind == "shortage"
+        )
+    )
+    db.refresh(note)
+    assert note.status == "withdrawn"

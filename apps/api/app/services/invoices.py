@@ -9,7 +9,7 @@ from decimal import Decimal, InvalidOperation
 
 from google.genai import types
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
@@ -92,6 +92,8 @@ def _norm(text: str) -> str:
 def match_item(description: str, items: list[Item]) -> tuple[Item | None, float]:
     best, score = None, 0.0
     d = _norm(description)
+    if not d:  # a blank description matches nothing ("" is inside every name)
+        return None, 0.0
     for item in items:
         names = [item.name] + [a for a in (item.aliases or "").split(",") if a.strip()]
         for name in names:
@@ -100,6 +102,43 @@ def match_item(description: str, items: list[Item]) -> tuple[Item | None, float]
             if s > score:
                 best, score = item, s
     return (best, score) if score >= MATCH_THRESHOLD else (None, score)
+
+
+UNIT_NAMES = {
+    "kgs": "kg",
+    "kilo": "kg",
+    "kilos": "kg",
+    "kilogram": "kg",
+    "kilograms": "kg",
+    "litre": "l",
+    "liter": "l",
+    "litres": "l",
+    "liters": "l",
+    "ltr": "l",
+    "lt": "l",
+    "gram": "g",
+    "grams": "g",
+    "gr": "g",
+    "millilitre": "ml",
+    "milliliter": "ml",
+    "pc": "piece",
+    "pcs": "piece",
+    "pieces": "piece",
+    "each": "piece",
+    "ea": "piece",
+    "unit": "piece",
+    "units": "piece",
+}
+
+
+def _unit(raw: str | None) -> str:
+    u = (raw or "").lower().strip().rstrip(".")
+    return UNIT_NAMES.get(u, u)
+
+
+def _same_supplier(printed: str, name: str) -> bool:
+    a, b = _norm(printed), _norm(name)
+    return bool(a) and (a in b or b in a or difflib.SequenceMatcher(None, a, b).ratio() >= 0.6)
 
 
 def _dec(value) -> Decimal:
@@ -128,24 +167,40 @@ def check_invoice(
     except gemini.AIUnavailable as exc:
         raise AppError(503, "ai_unavailable", str(exc)) from exc
 
-    number = (data.invoice_number or "").strip()[:64] or f"no-number-{order.number}"
-    existing = db.scalar(
-        select(Invoice).where(
-            Invoice.supplier_id == order.supplier_id, Invoice.invoice_number == number
-        )
-    )
-    if existing:
-        log(
-            db,
-            restaurant.id,
-            "agent",
-            "invoice_duplicate",
-            f"Invoice {number} was already checked; ignored the second upload.",
-            invoice_id=existing.id,
-        )
-        return existing, True
-
     supplier = db.get(Supplier, order.supplier_id)
+    number = (data.invoice_number or "").strip()[:64]
+    if number:
+        existing = db.scalar(
+            select(Invoice).where(
+                Invoice.supplier_id == order.supplier_id, Invoice.invoice_number == number
+            )
+        )
+        if existing and existing.order_id != order.id:
+            other = db.get(PurchaseOrder, existing.order_id)
+            raise AppError(
+                409,
+                "invoice_used",
+                f"Invoice {number} was already checked against order "
+                f"#{other.number if other else '?'}. Check that this is the right invoice.",
+            )
+        if existing:
+            log(
+                db,
+                restaurant.id,
+                "agent",
+                "invoice_duplicate",
+                f"Invoice {number} was already checked; ignored the second upload.",
+                invoice_id=existing.id,
+            )
+            return existing, True
+    else:  # no number printed: never treated as a duplicate, numbered per order
+        earlier = db.scalar(
+            select(func.count())
+            .select_from(Invoice)
+            .where(Invoice.order_id == order.id, Invoice.invoice_number.like("no number%"))
+        )
+        number = f"no number ({order.number}-{(earlier or 0) + 1})"
+
     invoice = Invoice(
         restaurant_id=restaurant.id,
         supplier_id=order.supplier_id,
@@ -159,42 +214,85 @@ def check_invoice(
     db.add(invoice)
     db.flush()
 
+    notes: list[str] = []
+    if data.supplier_name.strip() and not _same_supplier(data.supplier_name, supplier.name):
+        notes.append(
+            f"The invoice is from '{data.supplier_name}', but order #{order.number} went to "
+            f"{supplier.name}. Check it's the right invoice."
+        )
+    if not data.lines or invoice.invoice_total <= 0:
+        notes.append("No invoice lines or total could be read. Check the photo by hand.")
+
     items = [db.get(Item, line.item_id) for line in order.lines]
     po_by_item = {line.item_id: line for line in order.lines}
-    notes, findings = [], []
+    # Billed quantity and amount per item: several lines for one item are added up first.
+    billed: dict[str, dict] = {}
     billed_sum = Decimal(0)
     for raw in data.lines:
         q, price, total = _dec(raw.quantity), _dec(raw.unit_price), _dec(raw.line_total)
         billed_sum += total
-        item, score = match_item(raw.description, items)
-        unit = (raw.unit or "").lower().strip().rstrip(".")
-        if item and unit and unit != item.unit and (unit, item.unit) in UNIT_FACTORS:
-            factor = UNIT_FACTORS[(unit, item.unit)]
-            q, price = q * factor, price / factor
+        description = (raw.description or "").strip()
+        item, _score = match_item(description, items) if _norm(description) else (None, 0.0)
+        unit = _unit(raw.unit)
+        unknown_unit = False
+        if item and unit and unit != item.unit:
+            if (unit, item.unit) in UNIT_FACTORS:
+                factor = UNIT_FACTORS[(unit, item.unit)]
+                q, price = q * factor, price / factor
+            else:
+                unknown_unit = True
         invoice.lines.append(
             InvoiceLine(
-                description=raw.description[:255],
-                item_id=item.id if item else None,
+                description=description[:255] or "(blank)",
+                item_id=item.id if item and not unknown_unit else None,
                 quantity=qty(q),
-                unit=item.unit if item else (raw.unit or None),
+                unit=item.unit if item and not unknown_unit else (raw.unit or None),
                 unit_price=money(price),
                 line_total=money(total),
             )
         )
-        if abs(money(q * price) - money(total)) > Decimal("1"):
+        if q > 0 and abs(money(q * price) - money(total)) > Decimal("1"):
             notes.append(
-                f"'{raw.description}': {q:f} × {money(price)} ≠ line total "
+                f"'{description}': {q.normalize():f} × {money(price)} ≠ line total "
                 f"{money(total)}. Check the arithmetic."
             )
         if item is None:
             notes.append(
-                f"'{raw.description}' doesn't match anything on order #{order.number}. "
-                "A person needs to review it."
+                f"'{description or 'A blank line'}' doesn't match anything on order "
+                f"#{order.number}. A person needs to review it."
             )
             continue
-        po = po_by_item[item.id]
-        received = Decimal(po.received_quantity or 0)
-        agreed = Decimal(po.unit_price)
+        if unknown_unit:
+            notes.append(
+                f"'{description}' is billed in '{raw.unit}', but {item.name} is counted in "
+                f"{item.unit}. A person needs to compare them."
+            )
+            continue
+        b = billed.setdefault(item.id, {"q": Decimal(0), "amount": Decimal(0)})
+        b["q"] += q
+        b["amount"] += total
+
+    # What earlier invoices for this order already billed: received goods are billed once.
+    earlier_billed: dict[str, Decimal] = {}
+    for line in db.scalars(
+        select(InvoiceLine)
+        .join(Invoice)
+        .where(Invoice.order_id == order.id, Invoice.id != invoice.id)
+    ):
+        if line.item_id:
+            earlier_billed[line.item_id] = earlier_billed.get(line.item_id, Decimal(0)) + Decimal(
+                line.quantity
+            )
+
+    findings = []
+    for item_id, b in billed.items():
+        item, po = db.get(Item, item_id), po_by_item[item_id]
+        received = max(
+            Decimal(0), Decimal(po.received_quantity or 0) - earlier_billed.get(item_id, Decimal(0))
+        )
+        agreed = Decimal(po.unit_price)  # the price approved on the order
+        q, amount_billed = b["q"], b["amount"]
+        price = amount_billed / q if q else Decimal(0)
         row = {
             "item": item.name,
             "unit": item.unit,
@@ -206,22 +304,20 @@ def check_invoice(
             "problems": [],
             "amount": 0.0,
         }
-        amount = Decimal(0)
         if q > received:
             a = money((q - received) * price)
             row["problems"].append(
                 f"{(q - received).normalize():f} {item.unit} billed but not delivered: ETB {a:,}"
             )
-            amount += a
         if price > agreed:
             a = money((price - agreed) * min(q, received))
             row["problems"].append(
                 f"Price ETB {money(price)} vs agreed ETB {money(agreed)}: ETB {a:,}"
             )
-            amount += a
-        row["amount"] = float(amount)
+        # One formula for both: what was billed minus what is fair (received × agreed price).
+        row["amount"] = float(max(Decimal(0), money(amount_billed - min(q, received) * agreed)))
         findings.append(row)
-    if abs(money(billed_sum) - invoice.invoice_total) > Decimal("1"):
+    if data.lines and abs(money(billed_sum) - invoice.invoice_total) > Decimal("1"):
         notes.append(
             f"Line totals add up to ETB {money(billed_sum):,}, but the invoice total "
             f"says ETB {invoice.invoice_total:,}."

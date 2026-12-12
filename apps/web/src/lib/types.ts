@@ -23,7 +23,7 @@ export type Order = {
   invoice_id?: string | null;
   price_changes?: { item: string; unit: string; agreed: number; new: number }[];
   shortage?: { item: string; unit: string; ordered: number; received: number; missing: number; value: number }[];
-  shortage_notice?: { id: string; status: string; sent_at: string | null } | null;
+  shortage_notice?: { id: string; status: string; sent_at: string | null; detail: string | null } | null;
 };
 
 export type Finding = {

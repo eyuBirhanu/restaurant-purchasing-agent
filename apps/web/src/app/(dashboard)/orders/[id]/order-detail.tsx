@@ -187,8 +187,8 @@ export function OrderDetail() {
         {!!order.shortage?.length && (
           <Card>
             <CardHeader title="Short delivery"
-              description={order.shortage_notice?.status === "sent" ? `${order.supplier.name} was told ${dateTime(order.shortage_notice.sent_at)}` : "Tell the supplier, so they deliver the rest or invoice only what arrived"}
-              action={order.shortage_notice?.status === "sent" ? <Badge tone="ok">supplier told</Badge> : <Badge tone="warn">not told yet</Badge>} />
+              description={order.shortage_notice?.status === "sent" ? `${order.supplier.name} was told ${dateTime(order.shortage_notice.sent_at)}` : order.shortage_notice?.status === "withdrawn" ? order.shortage_notice.detail ?? "Covered by a credit request" : "Tell the supplier, so they deliver the rest or invoice only what arrived"}
+              action={order.shortage_notice?.status === "sent" ? <Badge tone="ok">supplier told</Badge> : order.shortage_notice?.status === "withdrawn" ? <Badge tone="ok">settled by credit</Badge> : <Badge tone="warn">not told yet</Badge>} />
             <ul className="divide-y divide-slate-100 text-sm">
               {order.shortage.map((x) => (
                 <li key={x.item} className="flex items-center justify-between gap-3 px-5 py-2.5">
@@ -197,7 +197,7 @@ export function OrderDetail() {
                 </li>
               ))}
             </ul>
-            {isManager && order.shortage_notice && order.shortage_notice.status !== "sent" && (
+            {isManager && order.shortage_notice && ["draft", "failed"].includes(order.shortage_notice.status) && (
               <div className="border-t border-slate-100 px-5 py-3">
                 <Button size="sm" disabled={notice.busy} onClick={sendNotice}><Send className="size-3.5" /> Send the note to {order.supplier.name}</Button>
                 <ErrorNote message={notice.error} />

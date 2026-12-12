@@ -479,15 +479,15 @@ class Proposals:
                     "on the order's page first."
                 )
             raise Invalid(f"Nothing was missing from order #{o.number}.")
-        sent = self.db.scalar(
+        note = self.db.scalar(
             select(OutboundEmail).where(
-                OutboundEmail.order_id == o.id,
-                OutboundEmail.kind == "shortage",
-                OutboundEmail.status == "sent",
+                OutboundEmail.order_id == o.id, OutboundEmail.kind == "shortage"
             )
         )
-        if sent:
+        if note and note.status == "sent":
             raise Invalid(f"{self._sup_name(o)} was already told about this shortage.")
+        if note and note.status == "withdrawn":
+            raise Invalid(f"No note needed: {note.error}")
         return self._make(
             "shortage_notice",
             {"order_id": o.id},
