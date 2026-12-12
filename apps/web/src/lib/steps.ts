@@ -11,6 +11,8 @@ const VERBS: Record<string, (a: Record<string, unknown>) => string> = {
   get_recipes: (a) => (a.dish_name ? `Read the ${a.dish_name} recipe` : "Read the recipes"),
   get_prices: (a) => `Compared ${a.item_name} prices`,
   recent_activity: () => "Read recent activity",
+  get_weekly_report: () => "Read this week's report",
+  propose_menu_price: (a) => `Prepared a menu price for ${a.dish_name}`,
   propose_stock_count: (a) => `Prepared a ${a.item_name} count`,
   propose_waste: (a) => `Prepared a ${a.item_name} waste record`,
   record_stock_change: (a) => `Recorded a ${a.item_name} change`,

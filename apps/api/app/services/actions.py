@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.models import (
     AgentAction,
+    AgentRun,
     CreditRequest,
     Invoice,
     Item,
@@ -127,6 +128,10 @@ class Proposals:
     def _sup_name(self, o: PurchaseOrder) -> str:
         return self.db.get(Supplier, o.supplier_id).name
 
+    def _conversation(self, run_id: str | None) -> str | None:
+        run = self.db.get(AgentRun, run_id) if run_id else None
+        return run.conversation_id if run else None
+
     # ----- create the pending action -----
     def _make(
         self,
@@ -139,7 +144,9 @@ class Proposals:
     ) -> AgentAction:
         if manager_only and self.role != "manager":
             raise Invalid("Only the owner or manager can do this. Ask them to confirm it.")
-        # The same request asked twice ("yes, do it") replaces the earlier card.
+        # The same request asked twice ("yes, do it"): in the same chat, point to the card
+        # that is already waiting; from another chat, the newer card replaces the old one.
+        chat = self._conversation(self.run_id)
         for earlier in self.db.scalars(
             select(AgentAction).where(
                 AgentAction.restaurant_id == self.r.id,
@@ -147,8 +154,14 @@ class Proposals:
                 AgentAction.status == "pending",
             )
         ):
-            if earlier.params == params:
-                earlier.status, earlier.result = "cancelled", "Replaced by a newer proposal."
+            if earlier.params != params:
+                continue
+            if chat and self._conversation(earlier.run_id) == chat:
+                raise Invalid(
+                    f"The card '{earlier.title}' is already waiting above. "
+                    "Tell the person to press Confirm on it."
+                )
+            earlier.status, earlier.result = "cancelled", "Replaced by a newer proposal."
         a = AgentAction(
             restaurant_id=self.r.id,
             run_id=self.run_id,
@@ -291,6 +304,12 @@ class Proposals:
             raise Invalid(f"Rule must be one of: {', '.join(RULES)}.")
         label, unit = RULES[rule]
         old = getattr(self.r, rule)
+
+        def same(a, b) -> bool:
+            if a is None or b is None or isinstance(a, bool) or isinstance(b, bool):
+                return a == b
+            return Decimal(str(a)) == Decimal(str(b))
+
         if rule == "auto_send_enabled":
             new = str(value).lower() in ("true", "on", "yes", "1")
             show = lambda v: "on" if v else "off"  # noqa: E731
@@ -303,6 +322,8 @@ class Proposals:
                 if unit == "ETB"
                 else (lambda v: f"{Decimal(v).normalize():f}%")
             )
+        if same(old, new):
+            raise Invalid(f"{label} is already {show(old)}. Nothing to change.")
         return self._make(
             "change_rule",
             {
@@ -428,6 +449,8 @@ class Proposals:
         if not p:
             raise Invalid(f"{sup.name} doesn't sell {it.name}.")
         new = money(_num(agreed_price, "Price"))
+        if new == money(p.agreed_price):
+            raise Invalid(f"The agreed price for {it.name} is already ETB {new:,}.")
         return self._make(
             "price_change",
             {"item_supplier_id": p.id, "price": float(new)},
@@ -435,6 +458,22 @@ class Proposals:
             f"ETB {new:,} per {it.unit}",
             ["Invoices are checked against the agreed price; dish costs update."],
             "/suppliers",
+        )
+
+    def menu_price(self, dish_name: str, price) -> AgentAction:
+        dishes = list(self.db.scalars(select(MenuItem).where(MenuItem.restaurant_id == self.r.id)))
+        dish = _best(dish_name, {d.name: d for d in dishes}, "dish")
+        new = money(_num(price, "Price"))
+        if new <= 0:
+            raise Invalid("The price must be more than zero.")
+        if new == money(dish.price):
+            raise Invalid(f"{dish.name} is already ETB {new:,}.")
+        return self._make(
+            "menu_price",
+            {"menu_item_id": dish.id, "price": float(new)},
+            f"Menu price for {dish.name}: ETB {money(dish.price):,} → ETB {new:,}",
+            ["The food-cost check on the Menu page uses the new price."],
+            "/margins",
         )
 
     def send_credit_request(self, invoice_number: str) -> AgentAction:

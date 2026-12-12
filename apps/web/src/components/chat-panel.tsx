@@ -22,6 +22,10 @@ type LiveStep = { name: string; args: Record<string, unknown>; done: boolean; ok
 const MANAGER_EXAMPLES = ["What needs my decision?", "Why are we ordering chicken?", "Set the price rise limit to 10%", "Order 10 kg tomatoes"];
 const STAFF_EXAMPLES = ["Chicken count is 25 kg", "2 kg tomatoes spoiled", "How much beef do we have?"];
 
+/** The app's screens; a link anywhere else (a page the model made up) is shown as plain text. */
+const SCREENS = new Set(["", "orders", "plan", "stock", "invoices", "suppliers", "sales", "margins", "report", "activity", "settings"]);
+const isScreen = (href: string) => SCREENS.has(href.split(/[/?#]/)[1] ?? "");
+
 /** Plain text with **bold** and [links](/path) to app screens. */
 function RichText({ text, onNavigate }: { text: string; onNavigate: () => void }) {
   // A link wrapped in bold is just a link; a link to "/orders/2" (a number, not an id) is plain text.
@@ -31,6 +35,7 @@ function RichText({ text, onNavigate }: { text: string; onNavigate: () => void }
     <p className="whitespace-pre-wrap leading-relaxed">
       {parts.map((part, i) => {
         const link = part.match(/^\[([^\]]+)\]\((\/[^)\s]*)\)$/);
+        if (link && !isScreen(link[2])) return <Fragment key={i}>{link[1]}</Fragment>;
         if (link) return <Link key={i} href={link[2]} onClick={onNavigate} className="font-medium text-brand-700 underline">{link[1]}</Link>;
         if (part.startsWith("**") && part.endsWith("**")) return <strong key={i}>{part.slice(2, -2)}</strong>;
         return <Fragment key={i}>{part}</Fragment>;

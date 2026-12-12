@@ -3,7 +3,8 @@ that sends, spends or changes rules is only proposed, and a person confirms it."
 
 import time
 from collections.abc import Callable
-from datetime import timedelta
+from datetime import UTC, timedelta
+from zoneinfo import ZoneInfo
 
 from google.genai import types
 from sqlalchemy import func, select
@@ -67,7 +68,16 @@ How purchasing problems are handled (follow this, don't improvise):
   order's link to upload it. Never offer a credit request that doesn't exist yet.
 - If an order's invoice already has a credit request sent or credited for goods billed but not
   delivered, the shortage is settled by that credit: don't offer a short-delivery note too.
-- Late delivery: propose_send_reminder."""
+- Late delivery: propose_send_reminder.
+
+Answering well:
+- Money totals (spend, savings, recovered, disputed) come only from get_weekly_report. Never add
+  up orders yourself.
+- If a card for the same thing is already waiting, tell the person to press Confirm on it.
+- If more than one order, invoice or item could be meant ("cancel my last order" with two
+  candidates), list them and ask which one. Don't pick.
+- Never turn a request about a future time into "now". If something can't be scheduled, say so
+  and ask whether to do it now instead."""
 
 
 def _fn(
@@ -93,6 +103,12 @@ TOOLS = [
         function_declarations=[
             # read
             _fn("get_stock", "Current stock levels, optionally for one item.", {"item_name": S_}),
+            _fn(
+                "get_weekly_report",
+                "The last 7 days, the same numbers as the Report screen: money spent on sent "
+                "orders, overbilling disputed and recovered, stock gaps, orders sent/approved/"
+                "denied, supplier reliability. Use it for any spend or savings question.",
+            ),
             _fn(
                 "explain_order_plan",
                 "Forecast and order calculation for one item.",
@@ -124,6 +140,12 @@ TOOLS = [
             _fn("recent_activity", "What happened recently.", {"limit": {"type": "integer"}}),
             # do now
             # propose (a person confirms)
+            _fn(
+                "propose_menu_price",
+                "Change what a dish sells for on the menu (not a supplier price).",
+                {"dish_name": S_, "price": N_},
+                ["dish_name", "price"],
+            ),
             _fn(
                 "propose_stock_count",
                 "A physical stock count ('we have 25 kg chicken'). correction=true when the "
@@ -252,7 +274,12 @@ TOOLS = [
                 {"item_name": S_, "reason": S_},
                 ["item_name", "reason"],
             ),
-            _fn("propose_run_planning", "Run the morning purchasing plan now."),
+            _fn(
+                "propose_run_planning",
+                "Run the purchasing plan right now (it also runs by itself every morning at 07:00)."
+                " Only when the person wants it NOW. For tomorrow or a later time, don't call it:"
+                " say it runs by itself at 07:00 and ask if they want it now as well.",
+            ),
         ]
     )
 ]
@@ -347,6 +374,11 @@ class Tools:
             "calculation": line.calculation(),
         }
 
+    def get_weekly_report(self) -> dict:
+        from app.services import report
+
+        return report.build(self.db, self.restaurant) | {"link": "/report"}
+
     def list_orders(self, status: str = "") -> dict:
         q = select(PurchaseOrder).where(PurchaseOrder.restaurant_id == self.restaurant.id)
         if status:
@@ -359,6 +391,8 @@ class Tools:
                     "supplier": self.db.get(Supplier, o.supplier_id).name,
                     "status": o.status,
                     "total_etb": float(o.total),
+                    "created": str(o.created_at.date()) if o.created_at else None,
+                    "sent_at": o.sent_at.isoformat(timespec="minutes") if o.sent_at else None,
                     "delivery": str(o.expected_delivery),
                     "emergency": o.is_emergency,
                     "link": f"/orders/{o.id}",
@@ -548,6 +582,30 @@ class Tools:
         }
 
 
+STAFF_PROPOSALS = {"propose_stock_count", "propose_waste"}
+STAFF_TOOLS = [
+    types.Tool(
+        function_declarations=[
+            f
+            for f in TOOLS[0].function_declarations
+            if not f.name.startswith("propose_") or f.name in STAFF_PROPOSALS
+        ]
+    )
+]
+
+
+def budget_frees_at(db: Session, restaurant_id: str):
+    """When the oldest run in the rolling 24 hours drops out of the window."""
+    oldest = db.scalar(
+        select(func.min(AgentRun.created_at)).where(
+            AgentRun.restaurant_id == restaurant_id,
+            AgentRun.created_at >= now() - timedelta(hours=24),
+            AgentRun.input_tokens > 0,
+        )
+    )
+    return (oldest + timedelta(hours=24)) if oldest else now()
+
+
 def tokens_used_today(db: Session, restaurant_id: str) -> int:
     since = now() - timedelta(hours=24)
     total = db.scalar(
@@ -555,6 +613,15 @@ def tokens_used_today(db: Session, restaurant_id: str) -> int:
             AgentRun.restaurant_id == restaurant_id, AgentRun.created_at >= since
         )
     )
+    # invoice photos are read by the AI too; their tokens are in the activity log
+    for details in db.scalars(
+        select(ActivityLog.details).where(
+            ActivityLog.restaurant_id == restaurant_id,
+            ActivityLog.action == "invoice_checked",
+            ActivityLog.created_at >= since,
+        )
+    ):
+        total = (total or 0) + int((details or {}).get("tokens") or 0)
     return int(total or 0)
 
 
@@ -584,7 +651,16 @@ def chat(
     db.add(run)
     db.flush()
     if tokens_used_today(db, restaurant.id) > s.agent_daily_token_budget:
-        run.status, run.reply_text = "failed", "The daily AI budget is used up. Try tomorrow."
+        frees = budget_frees_at(db, restaurant.id)
+        if frees.tzinfo is None:
+            frees = frees.replace(tzinfo=UTC)
+        local = frees.astimezone(ZoneInfo(restaurant.timezone)).strftime("%H:%M")
+        run.status, run.reply_text = (
+            "failed",
+            f"The AI budget for the last 24 hours is used up; the assistant is back at about "
+            f"{local}. Everything still works by hand: [Orders](/orders), [Stock](/stock), "
+            "[Invoices](/invoices).",
+        )
         db.commit()
         return run, []
     tools = Tools(db, restaurant, user_email, role, run.id)
@@ -596,7 +672,7 @@ def chat(
             user=user_name or user_email,
             page=page or "the app",
         ),
-        tools=TOOLS,
+        tools=TOOLS if role == "manager" else STAFF_TOOLS,
         temperature=0.2,
         automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
     )

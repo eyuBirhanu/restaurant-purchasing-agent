@@ -197,6 +197,11 @@ def _run(db: Session, ctx: Current, a: AgentAction) -> str:
         case "send_credit_request":
             order_routes.send_credit(p["invoice_id"], ctx, db)
             return "Credit request emailed. It counts as disputed until the supplier credits it."
+        case "menu_price":
+            out = inv_routes.edit_dish(
+                p["menu_item_id"], inv_routes.DishEdit(price=Decimal(str(p["price"]))), ctx, db
+            )
+            return f"Menu price saved: ETB {Decimal(str(p['price'])):,.0f}."
         case "stock_count":
             from app.models import StockCount
             from app.services import counts

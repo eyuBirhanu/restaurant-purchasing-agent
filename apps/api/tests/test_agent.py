@@ -315,3 +315,68 @@ def test_stream_sends_live_steps_then_the_result(db, client, monkeypatch):
     assert kinds[0] == "thinking" and "step" in kinds and "step_done" in kinds
     assert kinds[-1] == "done" and events[-1]["result"]["reply"] == "We have 30 kg."
     assert "".join(e["text"] for e in events if e["type"] == "delta").strip() == "We have 30 kg."
+
+
+# ----- Phase 6: agent quality -----
+
+
+def test_yes_twice_points_to_the_waiting_card(db, client, monkeypatch):
+    h = login(client)
+    _script(
+        monkeypatch, [("propose_rule_change", {"rule": "max_price_rise_pct", "value": 8})], "Ok."
+    )
+    first = client.post(
+        "/v1/agent/chat", json={"message": "set price rise to 8%"}, headers=h
+    ).json()
+    _script(
+        monkeypatch, [("propose_rule_change", {"rule": "max_price_rise_pct", "value": 8})], "Ok."
+    )
+    again = client.post(
+        "/v1/agent/chat",
+        json={"message": "yes do it", "conversation_id": first["conversation_id"]},
+        headers=h,
+    ).json()
+    assert again["actions"] == [] and "already waiting" in str(again["steps"][0]["result"])
+
+
+def test_no_op_change_is_refused(db, monkeypatch):
+    r = db.scalar(select(Restaurant))
+    current = float(r.max_price_rise_pct)
+    _script(
+        monkeypatch,
+        [("propose_rule_change", {"rule": "max_price_rise_pct", "value": current})],
+        ".",
+    )
+    run, actions = agent.chat(db, r, "owner", "set it")
+    assert actions == [] and "already" in str(run.steps[0]["result"])
+
+
+def test_menu_price_card(db, client, monkeypatch):
+    from app.models import MenuItem
+
+    dish = db.scalar(select(MenuItem))
+    _script(monkeypatch, [("propose_menu_price", {"dish_name": dish.name, "price": 999})], ".")
+    h = login(client)
+    res = client.post("/v1/agent/chat", json={"message": "price it"}, headers=h).json()
+    assert res["actions"], res["steps"][0].get("result")
+    card = res["actions"][0]
+    assert "999" in card["title"]
+    assert client.post(f"/v1/agent/actions/{card['id']}/confirm", headers=h).json()["status"] == (
+        "done"
+    )
+    db.refresh(dish)
+    assert dish.price == 999
+
+
+def test_staff_get_only_staff_tools():
+    names = {f.name for f in agent.STAFF_TOOLS[0].function_declarations}
+    assert "propose_waste" in names and "propose_stock_count" in names
+    assert not {"propose_order_decision", "propose_rule_change"} & names
+
+
+def test_spend_question_uses_the_report_numbers(db):
+    from app.services import report
+
+    r = db.scalar(select(Restaurant))
+    tools = agent.Tools(db, r, "owner", "manager", None)
+    assert tools.get_weekly_report()["money"] == report.build(db, r)["money"]
