@@ -282,7 +282,12 @@ def followup_run(db: Session, restaurant: Restaurant, force_key: str | None = No
         else "All deliveries due so far have arrived.",
         tool="orders (code)",
     )
-    run.status, run.reply_text = "ok", f"{len(late)} late deliveries"
+    run.status, run.reply_text = (
+        "ok",
+        f"{len(late)} late {'delivery' if len(late) == 1 else 'deliveries'}"
+        if late
+        else "all deliveries on time",
+    )
     run.finished_at = now()
     run.duration_ms = int((time.perf_counter() - started) * 1000)
     db.commit()

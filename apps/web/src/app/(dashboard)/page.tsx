@@ -143,15 +143,20 @@ export default function TodayPage() {
             <EmptyState icon={Boxes} title="No runs yet" description="The first scheduled run happens at 07:00. Managers can also run it now." />
           ) : (
             <ul className="divide-y divide-slate-100">
-              {data?.runs.map((r) => (
+              {data?.runs.slice(0, 3).map((r) => (
                 <li key={r.id} className="px-5 py-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-sm font-medium">{r.trigger === "morning_check" ? "Morning planning" : "Late-delivery check"}: {r.reply}</p>
+                    <p className="text-sm"><span className="font-medium">{r.trigger === "morning_check" ? "Morning planning" : "Late-delivery check"}</span> · {r.reply}</p>
                     <span className="flex items-center gap-2 text-xs text-slate-500"><StatusBadge status={r.status} /> {dateTime(r.created_at)}</span>
                   </div>
-                  <ol className="mt-2 space-y-1 text-xs text-slate-600">
-                    {r.steps.map((s) => <li key={s.step}><span className="text-slate-400">{s.step}.</span> {s.result}</li>)}
-                  </ol>
+                  {r.steps.length > 0 && (
+                    <details className="mt-1 text-xs text-slate-600">
+                      <summary className="cursor-pointer select-none text-slate-500 hover:text-slate-800">Show {r.steps.length} steps</summary>
+                      <ol className="mt-2 list-decimal space-y-1 pl-5">
+                        {r.steps.map((s) => <li key={s.step}>{s.result}</li>)}
+                      </ol>
+                    </details>
+                  )}
                 </li>
               ))}
             </ul>
