@@ -53,7 +53,12 @@ def upgrade() -> None:
         op.f("ix_agent_runs_conversation_id"), "agent_runs", ["conversation_id"], unique=False
     )
     op.create_foreign_key(
-        "fk_agent_runs_conversation", "agent_runs", "agent_conversations", ["conversation_id"], ["id"], ondelete="CASCADE"
+        "fk_agent_runs_conversation",
+        "agent_runs",
+        "agent_conversations",
+        ["conversation_id"],
+        ["id"],
+        ondelete="CASCADE",
     )
     # ### end Alembic commands ###
 
