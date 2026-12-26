@@ -173,6 +173,8 @@ Click an item to see the full calculation:
 | Short by | = 14.2 kg |
 | Rounded up to packs of 5 kg | **15 kg** |
 
+**Why does the table say "Need 40.2 kg"?** The table shows only what the kitchen will use. The calculation then adds the 4 kg safety buffer: 44.2 kg.
+
 **Where does "20.1 kg per day" come from?**
 1. For each coming day, take the average use on the same weekday in the last 4 weeks.
 2. Adjust for the trend: the last 7 days compared with the 7 days before (at most 20% up or down).
