@@ -2,6 +2,7 @@
 
 from datetime import date, timedelta
 from decimal import Decimal as D
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import select
@@ -689,6 +690,97 @@ def test_an_email_being_sent_elsewhere_is_not_sent_again(db, fake_mail):
     with pytest.raises(mailer.MailError):
         mailer.send(db, r, email)
     assert fake_mail == []
+
+
+class _ServerStops(BaseException):
+    """Not an Exception, so no handler can tidy up: like the process being killed."""
+
+
+def _crash_after_gmail(monkeypatch) -> list:
+    from app.services import mailer
+
+    calls = []
+
+    def transport(db, r, email):
+        calls.append(email.subject)
+        raise _ServerStops
+
+    monkeypatch.setattr(mailer, "transport", transport)
+    return calls
+
+
+def test_a_crash_while_sending_never_sends_the_order_twice(db, client, monkeypatch, fake_mail):
+    from app.services import mailer
+
+    _morning(db)
+    db.commit()
+    held = _held(db)
+    h = login(client)
+    works = mailer.transport
+    calls = _crash_after_gmail(monkeypatch)
+    with pytest.raises(_ServerStops):
+        policy.grant(db, restaurant(db), held, "once", "manager")
+        orders.try_send(db, restaurant(db), held, "manager")
+    db.rollback()  # what the database does when the server dies
+    db.expire_all()
+    assert len(calls) == 1
+    email = db.scalar(select(OutboundEmail).where(OutboundEmail.order_id == held.id))
+    assert email.status == "sending" and held.status == "approved"
+    assert "interrupted" in held.last_error
+
+    monkeypatch.setattr(mailer, "transport", works)
+    before = len(fake_mail)
+    retry = client.post(f"/v1/orders/{held.id}/retry-send", headers=h)
+    assert retry.status_code == 409 and len(fake_mail) == before  # not sent again
+
+    # Still inside the 2 minutes: it may simply be in progress.
+    url = f"/v1/emails/{email.id}/resolve"
+    assert client.post(url, json={"was_sent": True}, headers=h).status_code == 409
+    email.updated_at = mailer.google.now() - timedelta(minutes=5)
+    db.commit()
+    staff = login(client, "kitchen@demo-bistro.test")
+    assert client.post(url, json={"was_sent": True}, headers=staff).status_code == 403
+    assert client.post(url, json={"was_sent": True}, headers=h).json()["status"] == "sent"
+    done = client.post(f"/v1/orders/{held.id}/retry-send", headers=h).json()["order"]
+    assert done["status"] == "sent" and not done["last_error"]
+    assert len(fake_mail) == before  # the order moved on without a second email
+
+
+def test_an_interrupted_email_that_never_left_can_be_sent_again(db, fake_mail):
+    from app.services import mailer
+
+    r = restaurant(db)
+    email = mailer.draft(db, r, "once:3", "summary", "x@example.test", "Hi", "Body")
+    email.status = "sending"
+    db.commit()
+    email.updated_at = mailer.google.now() - timedelta(minutes=5)
+    db.commit()
+    mailer.resolve(db, email, was_sent=False, by="manager")
+    mailer.send(db, r, email)
+    assert email.status == "sent" and len(fake_mail) == 1
+
+
+@pytest.mark.parametrize(
+    ("error", "status"), [("ConnectError", "failed"), ("ReadTimeout", "sending")]
+)
+def test_no_answer_from_gmail_is_not_the_same_as_not_sent(db, monkeypatch, error, status):
+    import httpx
+
+    from app.services import google, mailer
+
+    def post(*a, **k):
+        raise getattr(httpx, error)("x")
+
+    cred = SimpleNamespace(email="a@b.test", last_error=None)
+    monkeypatch.setattr(google, "credential", lambda *a: cred)
+    monkeypatch.setattr(google, "_access_token", lambda c: "token")
+    monkeypatch.setattr(google.httpx, "post", post)
+    monkeypatch.setattr(mailer, "transport", mailer._gmail_transport)
+    r = restaurant(db)
+    email = mailer.draft(db, r, "once:4", "summary", "x@example.test", "Hi", "Body")
+    with pytest.raises(mailer.MailError):
+        mailer.send(db, r, email)
+    assert email.status == status
 
 
 def test_one_restaurant_failing_does_not_stop_the_morning_run(db, client, monkeypatch):

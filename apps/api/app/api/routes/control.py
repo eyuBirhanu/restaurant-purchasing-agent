@@ -522,6 +522,26 @@ def approve_email(email_id: str, ctx: Current = Depends(manager), db: Session = 
     return S.email(e)
 
 
+class EmailCheck(BaseModel):
+    was_sent: bool
+
+
+@router.post("/emails/{email_id}/resolve", tags=["emails"])
+def resolve_email(
+    email_id: str, body: EmailCheck, ctx: Current = Depends(manager), db: Session = Depends(get_db)
+):
+    """After an interrupted send, the manager says whether it's in Gmail's Sent folder."""
+    e = db.get(OutboundEmail, email_id)
+    if not e or e.restaurant_id != ctx.restaurant.id:
+        raise AppError(404, "not_found", "Email not found.")
+    try:
+        mailer.resolve(db, e, body.was_sent, ctx.user.email)
+    except mailer.MailError as exc:
+        raise AppError(409, "not_waiting", str(exc)) from exc
+    db.commit()
+    return S.email(e)
+
+
 # ----- Today screen -----
 @router.get("/dashboard", tags=["dashboard"])
 def dashboard(ctx: Current = Depends(current), db: Session = Depends(get_db)):

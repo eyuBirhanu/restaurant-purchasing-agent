@@ -134,8 +134,12 @@ def try_send(
         body,
         order_id=order.id,
     )
+    # Saved together with the claim, cleared on success: if the server stops, the order says so.
+    order.last_error = f"Sending was interrupted. {mailer.CHECK_SENT} Then retry here."
     try:
         mailer.send(db, restaurant, email)
+    except mailer.MailBusy as exc:  # don't touch an order another request is sending
+        raise AppError(409, "sending", str(exc)) from exc
     except mailer.MailError as exc:
         order.last_error = str(exc)
         log(

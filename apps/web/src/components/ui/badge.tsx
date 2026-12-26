@@ -22,7 +22,7 @@ const statusTone: Record<string, Tone> = {
   draft: "neutral", awaiting_approval: "warn", approved: "info", sent: "info", partly_received: "warn",
   received: "ok", closed: "ok", rejected: "neutral", failed: "danger", cancelled: "neutral",
   disputed: "danger", review: "warn", matched: "ok", credited: "ok", open: "warn", explained: "ok",
-  confirmed: "ok", ok: "ok", warning: "warn", blocked: "danger", running: "info",
+  confirmed: "ok", ok: "ok", warning: "warn", sending: "warn", blocked: "danger", running: "info",
 };
 
 export function StatusBadge({ status }: { status: string }) {

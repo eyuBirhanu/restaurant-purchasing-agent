@@ -66,6 +66,10 @@ export default function ActivityPage() {
     if (await act.run(() => api(`/v1/emails/${id}/send`, { method: "POST" }), "Email sent")) { emails.reload(); feed.reload(); }
   }
 
+  async function checked(id: string, wasSent: boolean) {
+    if (await act.run(() => api(`/v1/emails/${id}/resolve`, { method: "POST", json: { was_sent: wasSent } }), "Saved")) { emails.reload(); feed.reload(); }
+  }
+
   const EMAILS: Column<Email>[] = [
     { id: "when", header: "When", sort: (e) => e.sent_at ?? e.created_at, className: "w-40 whitespace-nowrap", cell: (e) => <span className="text-xs text-slate-500">{dateTime(e.sent_at ?? e.created_at)}</span> },
     { id: "kind", header: "Type", sort: (e) => e.kind, cell: (e) => <Badge>{label(e.kind)}</Badge> },
@@ -105,7 +109,16 @@ export default function ActivityPage() {
                 <p className="text-xs text-slate-500">To {e.to}</p>
                 <EmailPreview id={e.id} />
                 {e.error && <p className="text-xs text-red-700">{e.error}</p>}
-                {["reminder", "shortage"].includes(e.kind) && e.status !== "sent" && user.role === "manager" && (
+                {e.status === "sending" && user.role === "manager" && (
+                  <div className="space-y-2">
+                    <p className="text-xs text-slate-600">Sending didn&apos;t finish. Is this email in Gmail&apos;s Sent folder?</p>
+                    <div className="flex gap-2">
+                      <Button size="sm" disabled={act.busy} onClick={() => checked(e.id, true)}>Yes, it was sent</Button>
+                      <Button size="sm" variant="secondary" disabled={act.busy} onClick={() => checked(e.id, false)}>No, it wasn&apos;t</Button>
+                    </div>
+                  </div>
+                )}
+                {["reminder", "shortage"].includes(e.kind) && ["draft", "failed"].includes(e.status) && user.role === "manager" && (
                   <Button size="sm" disabled={act.busy} onClick={() => sendReminder(e.id)}><Send className="size-3.5" /> Approve and send</Button>
                 )}
               </div>

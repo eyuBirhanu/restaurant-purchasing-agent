@@ -51,7 +51,7 @@ The kitchen staff login can only record deliveries and counts; approving is refu
 - **Numbers come from code**, never the AI: forecasts, order quantities, gaps and invoice differences are calculated and unit-tested.
 - **The AI has no tool that sends, approves or pays.** The policy engine checks every send in the backend.
 - **Every change the AI suggests is a card a person confirms**: counts, waste, orders, rules and prices. Kitchen staff only get the tools they're allowed to use.
-- **Nothing happens twice**: each email is claimed in the database before it's sent; unique keys on runs, sales and invoices; approvals are used once; an order that changed after you looked at it can't be approved by mistake.
+- **Nothing happens twice**: each email is claimed and saved in the database before Gmail is called, so a crash can't lead to an automatic second send; unique keys on runs, sales and invoices; approvals are used once; an order that changed after you looked at it can't be approved by mistake.
 - **Broad permissions are narrow**: "for this task", "until a time" and "always" only waive spending limits and price rises, and the screen lists every order they would send. An unapproved supplier or an emergency order always needs approval of that order.
 - **Text from invoices and chats is data**, not instructions.
 
@@ -86,7 +86,7 @@ These are deliberate cuts for a one-day build, not hidden bugs:
 - Two stock changes at the very same instant, or order numbers under heavy load, are not locked against each other.
 - Daily spending is counted by order date, and the cash budget is applied per planning run.
 - Item, dish and supplier setup screens are basic, and sales come from a CSV export rather than a POS connector.
-- If the server stops in the middle of sending an email, that email stays "sending" and needs a person to look at it, which is the safe side: it is never sent twice.
+- Gmail has no "send only once" key. If the server stops, or Gmail doesn't answer, in the middle of a send, the email stays "sending" and isn't retried by itself: the manager checks the Sent folder and says whether it went out (Activity → Emails).
 
 ## Licence
 MIT

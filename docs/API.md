@@ -30,7 +30,7 @@ All `/v1` routes need `Authorization: Bearer <token>` from `POST /v1/auth/login`
 | POST | `/v1/agent/chat` | Ask the agent; returns the reply and every step |
 | GET | `/v1/agent/runs` | Runs with steps, model and tokens |
 | POST | `/v1/agent/run-morning` · `/run-followup` | Run the scheduled jobs now (M) |
-| GET | `/v1/activity` · `/v1/emails` · POST `/v1/emails/{id}/send` | Activity feed, outbox, approve a reminder (M) |
+| GET | `/v1/activity` · `/v1/emails` · POST `/v1/emails/{id}/send` · `/resolve` | Activity feed, outbox, approve a reminder, settle an interrupted send (M) |
 | POST | `/cron/morning-check` · `/cron/delivery-followup` | Scheduler only (`X-Cron-Secret`); once per day each |
 | POST | `/v1/orders/{id}/supplier-update` | Supplier reply (simulated in the demo) → run-out day, sales at risk, emergency order (M) |
 | GET | `/v1/counts/suggested` | The 3 items most worth counting today |

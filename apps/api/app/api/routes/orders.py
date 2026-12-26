@@ -274,7 +274,10 @@ def send_credit(invoice_id: str, ctx: Current = Depends(manager), db: Session = 
     email = mailer.draft(
         db, ctx.restaurant, f"credit:{c.id}", "credit_request", supplier.email, c.subject, c.body
     )
-    if email.status != "sent":  # a retry after a failed send uses the text approved now
+    if email.status in (
+        "draft",
+        "failed",
+    ):  # a retry after a failed send uses the text approved now
         email.subject, email.body, email.to_address = c.subject, c.body, supplier.email
     try:
         mailer.send(db, ctx.restaurant, email)

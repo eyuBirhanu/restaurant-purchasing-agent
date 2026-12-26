@@ -28,6 +28,10 @@ class GoogleError(Exception):
     pass
 
 
+class GoogleUncertain(GoogleError):
+    """The request left, but we don't know if Gmail accepted it."""
+
+
 def auth_url(state: str, scopes: list[str], offline: bool) -> str:
     s = get_settings()
     params = {
@@ -103,12 +107,18 @@ def gmail_send(
     if html_body:
         message.add_alternative(html_body, subtype="html")
     raw = base64.urlsafe_b64encode(message.as_bytes()).decode()
-    r = httpx.post(
-        "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
-        headers={"Authorization": f"Bearer {_access_token(cred)}"},
-        json={"raw": raw},
-        timeout=20,
-    )
+    token = _access_token(cred)  # a failure here is before the email, so it's safe to retry
+    try:
+        r = httpx.post(
+            "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"raw": raw},
+            timeout=20,
+        )
+    except (httpx.ConnectError, httpx.ConnectTimeout) as exc:  # Gmail never got the email
+        raise GoogleError("Could not reach Gmail. Please try again.") from exc
+    except httpx.HTTPError as exc:  # it went out, but the answer never came back
+        raise GoogleUncertain("Gmail did not answer in time.") from exc
     if r.status_code not in (200, 201):
         raise GoogleError(f"Gmail refused the message ({r.status_code}).")
     return r.json()["id"]
