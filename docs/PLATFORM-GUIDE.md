@@ -496,6 +496,10 @@ They can also just tell the agent what arrived:
 
 They wrote only about the tomatoes. The card shows **every** line, so a person can check it before Confirm.
 
+If they ask for something only a manager can do, the agent says so:
+
+![Kitchen staff ask to approve an order and the agent says only the manager can](guide-images/30-staff-refused.png)
+
 **Hiding the menu is not the protection.** The backend checks the role on every request. The AI also gets a shorter list of tools for staff, without approvals.
 
 ---

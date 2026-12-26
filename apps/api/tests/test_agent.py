@@ -272,8 +272,32 @@ def test_invalid_proposal_is_refused_with_a_reason(db, monkeypatch):
 def test_staff_cannot_get_manager_proposals(db, monkeypatch):
     _script(monkeypatch, [("propose_run_planning", {})], "Only a manager can.")
     r = db.scalar(select(Restaurant))
-    _, actions = agent.chat(db, r, "kitchen@demo-bistro.test", "run the plan", role="staff")
-    assert actions == []
+    run, actions = agent.chat(db, r, "kitchen@demo-bistro.test", "run the plan", role="staff")
+    assert actions == [] and "Only the manager" in str(run.steps[0]["result"])
+
+
+def test_a_made_up_approval_tool_tells_staff_only_the_manager_can(db, monkeypatch):
+    """The AI once invented a tool name for staff, got "Unknown tool" and kept trying."""
+    _script(monkeypatch, [("propose_approve_order", {"order_number": 1})], "Only a manager can.")
+    r = db.scalar(select(Restaurant))
+    run, actions = agent.chat(db, r, "kitchen@demo-bistro.test", "Approve order 1", role="staff")
+    assert actions == [] and "Only the manager" in str(run.steps[0]["result"])
+    assert db.scalar(select(AgentAction)) is None
+
+
+def test_staff_and_managers_get_their_own_instructions(db, monkeypatch):
+    prompts = []
+
+    def fake(contents, config, reasoning=False):
+        prompts.append(config.system_instruction)
+        return gemini.AIResult(_resp(text="ok"), "fake-model", 10, 5, 1)
+
+    monkeypatch.setattr(gemini, "generate", fake)
+    r = db.scalar(select(Restaurant))
+    agent.chat(db, r, "kitchen@demo-bistro.test", "Approve order 1", role="staff")
+    agent.chat(db, r, "manager@demo-bistro.test", "Approve order 1", role="manager")
+    assert agent.STAFF_CAN in prompts[0] and agent.MANAGER_CAN not in prompts[0]
+    assert agent.MANAGER_CAN in prompts[1] and agent.STAFF_CAN not in prompts[1]
 
 
 def test_conversation_is_saved_remembered_and_private(db, client, monkeypatch):

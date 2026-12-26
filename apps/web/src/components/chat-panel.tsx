@@ -366,7 +366,7 @@ export function ChatPanel() {
                         <ArrowUp className="size-4" />
                       </button>
                     </form>
-                    <p className={cn("mx-auto mt-1.5 text-center text-[11px] text-slate-400", expanded && "max-w-2xl")}>Counts and waste are saved at once. Orders, emails and rule changes wait for your Confirm.</p>
+                    <p className={cn("mx-auto mt-1.5 text-center text-[11px] text-slate-400", expanded && "max-w-2xl")}>Nothing changes until you press Confirm on a card.</p>
                   </div>
                 </div>
               )}

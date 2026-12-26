@@ -68,7 +68,7 @@ apps/api/
 
 **Rules that keep it clean**
 - Numbers come from code: forecasts, quantities, gaps and invoice differences are never made up by the AI.
-- The AI's tools can read data and record stock notes. **No tool sends, approves or pays.**
+- The AI's tools can read data and prepare cards. Nothing changes until a person confirms a card. **No tool sends, approves or pays.**
 - `policy.gate()` runs before every order is emailed, whoever triggered it.
 - Every outside call has a timeout and a clear error; Gmail and Gemini are replaced by fakes in tests.
 - Runs, sales, invoices and emails each have a unique key, so retries never act twice.
