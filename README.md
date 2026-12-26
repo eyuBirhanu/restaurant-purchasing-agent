@@ -66,6 +66,7 @@ scripts/dev.sh          # Windows: scripts\dev.ps1  → http://localhost:3000
 Sign in as `manager@demo-bistro.test` with the `DEMO_PASSWORD` from `apps/api/.env`. Add a `GEMINI_API_KEY` for the AI features; Google sign-in and email need the OAuth setup in the [setup guide](docs/SETUP.md).
 
 ## Documentation
+- [Platform guide: every screen with pictures, and every file explained](docs/PLATFORM-GUIDE.md)
 - [Reviewer guide: test it in 20 minutes](docs/REVIEWER-GUIDE.md)
 - [Setup and hosting guide](docs/SETUP.md)
 - [Codebase architecture](docs/ARCHITECTURE.md)
