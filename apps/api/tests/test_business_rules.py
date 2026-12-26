@@ -7,8 +7,10 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy import select
 
+from app.core.errors import AppError
 from app.models import (
     ApprovalGrant,
+    Invoice,
     Item,
     MenuItem,
     OrderLine,
@@ -19,7 +21,7 @@ from app.models import (
     StockMovement,
     Supplier,
 )
-from app.services import forecast, invoices, orders, policy, runs, sales_import
+from app.services import forecast, gemini, invoices, orders, policy, runs, sales_import
 from app.services.common import local_today
 from app.services.external import Signals
 from app.services.invoices import ExtractedInvoice, ExtractedLine
@@ -833,3 +835,56 @@ def test_too_many_wrong_passwords_wait(client):
     codes = [client.post("/v1/auth/login", json=body).status_code for _ in range(6)]
     auth._failures.clear()
     assert codes == [401] * 5 + [429]
+
+
+def test_supplier_message_without_an_amount_asks_instead_of_guessing_zero(db, monkeypatch):
+    """No amount used to count as 0 ("nothing comes") and could draft an emergency order."""
+    from app.services import stockout
+
+    _morning(db)
+    r = restaurant(db)
+    held = db.scalar(select(PurchaseOrder).where(PurchaseOrder.status == "awaiting_approval"))
+    policy.grant(db, r, held, "once", "owner")
+    orders.try_send(db, r, held, "manager")
+    before = db.query(PurchaseOrder).count()
+
+    def reply(amount, clear=True):
+        parsed = stockout.ParsedUpdate(
+            item_name="chicken", says_how_much=clear, quantity_on_time=amount
+        )
+        monkeypatch.setattr(stockout, "parser", lambda *a: (parsed, {"model": "fake", "tokens": 1}))
+        return stockout.handle_update(db, r, held, "message", "owner", signals=Signals())
+
+    for amount, clear in ((None, True), (0, False)):
+        with pytest.raises(AppError) as exc:
+            reply(amount, clear)
+        assert exc.value.code == "amount_missing" and "how much Chicken" in exc.value.message
+    assert db.query(PurchaseOrder).count() == before
+    assert all(line.confirmed_quantity is None for line in held.lines)
+    assert reply(0)["on_time"] == 0  # a clear "none comes" still works
+
+
+@pytest.mark.parametrize("answers, works", [(["not json", "good"], True), (["{", "{"], False)])
+def test_broken_ai_answer_is_tried_once_more_then_explained(db, monkeypatch, answers, works):
+    good = _merkato_invoice().model_dump_json()
+    calls = []
+
+    def fake(contents, config, reasoning=False):
+        text = answers[len(calls)]
+        calls.append(text)
+        response = SimpleNamespace(parsed=None, text=good if text == "good" else text)
+        return gemini.AIResult(response, "fake", 100, 10, 5)
+
+    monkeypatch.setattr(gemini, "generate", fake)
+    order = db.scalar(select(PurchaseOrder).where(PurchaseOrder.number == 1))
+    args = (db, restaurant(db), order, b"img", "image/png", "test")
+    if works:
+        invoice, _ = invoices.check_invoice(*args)
+        assert invoice.disputed_total == D("4150")
+        assert invoice.extracted["ai"]["input_tokens"] == 200  # both tries are counted
+    else:
+        with pytest.raises(AppError) as exc:
+            invoices.check_invoice(*args)
+        assert exc.value.code == "unreadable" and "Nothing was saved" in exc.value.message
+        assert db.query(Invoice).count() == 0
+    assert len(calls) == 2

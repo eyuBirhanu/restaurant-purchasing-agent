@@ -61,17 +61,9 @@ PROMPT = (
 
 
 def extract_with_gemini(image: bytes, mime: str) -> tuple[ExtractedInvoice, dict]:
-    result = gemini.generate(
-        [types.Part.from_bytes(data=image, mime_type=mime), PROMPT],
-        types.GenerateContentConfig(
-            response_mime_type="application/json",
-            response_schema=ExtractedInvoice,
-            temperature=0,
-        ),
+    parsed, result = gemini.read_as(
+        [types.Part.from_bytes(data=image, mime_type=mime), PROMPT], ExtractedInvoice
     )
-    parsed = result.response.parsed
-    if not isinstance(parsed, ExtractedInvoice):
-        parsed = ExtractedInvoice.model_validate_json(result.response.text or "{}")
     meta = {
         "model": result.model,
         "input_tokens": result.input_tokens,
@@ -166,6 +158,13 @@ def check_invoice(
         data, meta = extractor(image, mime)
     except gemini.AIUnavailable as exc:
         raise AppError(503, "ai_unavailable", str(exc)) from exc
+    except gemini.AIUnreadable as exc:
+        raise AppError(
+            422,
+            "unreadable",
+            "I couldn't read this invoice. Nothing was saved. Please try again, or take a "
+            "clearer photo.",
+        ) from exc
 
     supplier = db.get(Supplier, order.supplier_id)
     number = (data.invoice_number or "").strip()[:64]

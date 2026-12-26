@@ -1,5 +1,6 @@
 """Gemini client: main model with a backup on 503/429, token counting, and a daily cap."""
 
+import threading
 import time
 from dataclasses import dataclass
 from types import SimpleNamespace
@@ -7,12 +8,17 @@ from types import SimpleNamespace
 from google import genai
 from google.genai import errors as genai_errors
 from google.genai import types
+from pydantic import BaseModel, ValidationError
 
 from app.core.config import get_settings
 
 
 class AIUnavailable(Exception):
     pass
+
+
+class AIUnreadable(Exception):
+    """The AI answered twice, but not in the form we asked for."""
 
 
 @dataclass
@@ -25,6 +31,7 @@ class AIResult:
 
 
 _client: genai.Client | None = None
+_client_lock = threading.Lock()
 
 
 def client() -> genai.Client:
@@ -32,12 +39,15 @@ def client() -> genai.Client:
     s = get_settings()
     if not s.gemini_api_key:
         raise AIUnavailable("The Gemini API key is not configured.")
-    if _client is None:
-        # 30 s per request: a stuck call moves on to the backup model instead of hanging.
-        _client = genai.Client(
-            api_key=s.gemini_api_key, http_options=types.HttpOptions(timeout=30_000)
-        )
-    return _client
+    # One shared client, made once: if two first requests each made one, the client that got
+    # replaced would close while still in use.
+    with _client_lock:
+        if _client is None:
+            # 30 s per request: a stuck call moves on to the backup model instead of hanging.
+            _client = genai.Client(
+                api_key=s.gemini_api_key, http_options=types.HttpOptions(timeout=30_000)
+            )
+        return _client
 
 
 def generate(contents, config: types.GenerateContentConfig, reasoning: bool = False) -> AIResult:
@@ -67,6 +77,28 @@ def generate(contents, config: types.GenerateContentConfig, reasoning: bool = Fa
                 ms=int((time.perf_counter() - started) * 1000),
             )
     raise AIUnavailable(f"Gemini is unavailable right now ({last_error}).")
+
+
+def read_as[Form: BaseModel](contents, form: type[Form]) -> tuple[Form, AIResult]:
+    """Asks for data in the shape of `form` and checks it. A broken answer is asked for once
+    more; after that AIUnreadable. Tokens and time cover both tries."""
+    config = types.GenerateContentConfig(
+        response_mime_type="application/json", response_schema=form, temperature=0
+    )
+    tokens_in = tokens_out = ms = 0
+    for _ in range(2):
+        result = generate(contents, config)
+        tokens_in += result.input_tokens
+        tokens_out += result.output_tokens
+        ms += result.ms
+        parsed = result.response.parsed
+        try:
+            if not isinstance(parsed, form):
+                parsed = form.model_validate_json(result.response.text or "")
+        except ValidationError:
+            continue
+        return parsed, AIResult(result.response, result.model, tokens_in, tokens_out, ms)
+    raise AIUnreadable
 
 
 def generate_stream(contents, config: types.GenerateContentConfig, on_text) -> AIResult:

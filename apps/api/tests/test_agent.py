@@ -426,3 +426,22 @@ def test_staff_record_a_short_delivery_through_the_chat(db, client, monkeypatch,
     assert done["status"] == "done", done
     db.refresh(sent)
     assert sent.status == "partly_received"
+
+
+def test_first_requests_at_the_same_time_share_one_gemini_client(monkeypatch):
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    made = []
+
+    def slow_client(**kwargs):
+        time.sleep(0.05)
+        made.append(object())
+        return made[-1]
+
+    monkeypatch.setattr(gemini, "_client", None)
+    monkeypatch.setattr(gemini.genai, "Client", slow_client)
+    monkeypatch.setattr(gemini, "get_settings", lambda: SimpleNamespace(gemini_api_key="test"))
+    with ThreadPoolExecutor(4) as pool:
+        clients = list(pool.map(lambda _: gemini.client(), range(4)))
+    assert len(made) == 1 and all(c is made[0] for c in clients)

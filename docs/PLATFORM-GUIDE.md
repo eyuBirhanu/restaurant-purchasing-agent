@@ -342,7 +342,7 @@ On a delivered order, press **Upload invoice photo**.
 3. Code calculates: billed amount − (what arrived × agreed price).
 4. If the supplier billed too much, a credit request email is drafted. The manager can edit it, then send it.
 
-**What if the photo is bad or strange?** If the numbers don't add up, a line is unknown, or the supplier's name is different, the invoice is marked for a person to review. The same invoice number uploaded twice is ignored the second time.
+**What if the photo is bad or strange?** If the AI's answer can't be read, the app tries once more, then asks for a clearer photo and saves nothing. If the numbers don't add up, a line is unknown, or the supplier's name is different, the invoice is marked for a person to review. The same invoice number uploaded twice is ignored the second time.
 
 **Why did the short-delivery note disappear?** Sending the credit request withdraws it. The credit already covers the missing chicken, so the supplier is not asked twice.
 
@@ -366,6 +366,8 @@ Open a **sent** order and press **Simulate supplier reply**.
 3. Code splits the missing amount between the dishes that use the item.
 4. Code picks the cheapest approved supplier who can deliver in time.
 5. The emergency order **always** waits for the manager.
+
+**What if the message is not clear?** If it doesn't say how much still comes ("there is a problem with the chicken"), the agent doesn't guess. It asks for the amount, and nothing changes.
 
 **Why "simulate"?** Reading a real inbox needs a special Google permission. In the demo you type the supplier's message yourself. Everything after that is real.
 
