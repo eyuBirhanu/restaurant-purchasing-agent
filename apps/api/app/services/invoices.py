@@ -25,7 +25,7 @@ from app.models import (
 from app.services import gemini
 from app.services.common import log, money, qty
 
-MAX_IMAGE_BYTES = 6 * 1024 * 1024
+MAX_IMAGE_BYTES = 4 * 1024 * 1024
 ALLOWED_MIME = {"image/png", "image/jpeg", "image/webp"}
 MATCH_THRESHOLD = 0.72
 UNIT_FACTORS = {
@@ -147,7 +147,7 @@ def check_invoice(
     if mime not in ALLOWED_MIME:
         raise AppError(415, "bad_image", "Upload a PNG, JPEG or WebP photo of the invoice.")
     if len(image) > MAX_IMAGE_BYTES:
-        raise AppError(413, "too_large", "The photo is larger than 6 MB.")
+        raise AppError(413, "too_large", "The photo is larger than 4 MB.")
     if order.status not in ("partly_received", "received", "closed"):
         raise AppError(
             409,

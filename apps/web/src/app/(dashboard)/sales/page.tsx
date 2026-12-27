@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { FileUp, Receipt } from "lucide-react";
 import { api } from "@/lib/api";
+import { checkSize } from "@/lib/upload";
 import { useAction, useApi } from "@/lib/use-api";
 import { dateTime, etb, qty } from "@/lib/format";
 import { PageHeader } from "@/components/layout/page-header";
@@ -22,9 +23,11 @@ export default function SalesPage() {
   const [last, setLast] = useState<Import | null>(null);
 
   async function upload(file: File) {
-    const form = new FormData();
-    form.append("file", file);
-    const r = await act.run(() => api<Import>("/v1/sales/import", { method: "POST", body: form }));
+    const r = await act.run(async () => {
+      const form = new FormData();
+      form.append("file", checkSize(file));
+      return api<Import>("/v1/sales/import", { method: "POST", body: form });
+    });
     if (r) { setLast(r); imports.reload(); }
   }
 

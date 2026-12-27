@@ -5,6 +5,7 @@ import { Fragment, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { AlertTriangle, ArrowLeft, Calculator, Camera, CheckCircle2, PackageCheck, Pencil, Send } from "lucide-react";
 import { api } from "@/lib/api";
+import { preparePhoto } from "@/lib/upload";
 import { useAction, useApi } from "@/lib/use-api";
 import { dateTime, day, etb, qty } from "@/lib/format";
 import type { Invoice, Order } from "@/lib/types";
@@ -83,9 +84,11 @@ export function OrderDetail() {
     if (ok) setData(await api<Order>(`/v1/orders/${id}`));
   }
   async function uploadInvoice(file: File) {
-    const form = new FormData();
-    form.append("file", file);
-    const r = await upload.run(() => api<{ invoice: Invoice; duplicate: boolean }>(`/v1/orders/${id}/invoice`, { method: "POST", body: form }));
+    const r = await upload.run(async () => {
+      const form = new FormData();
+      form.append("file", await preparePhoto(file));
+      return api<{ invoice: Invoice; duplicate: boolean }>(`/v1/orders/${id}/invoice`, { method: "POST", body: form });
+    });
     if (r) router.push(`/invoices/${r.invoice.id}${r.duplicate ? "?duplicate=1" : ""}`);
   }
 

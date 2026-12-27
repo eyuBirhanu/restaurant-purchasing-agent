@@ -9,7 +9,7 @@ router = APIRouter(tags=["health"])
 
 @router.get("/health")
 def health(db: Session = Depends(get_db)) -> dict:
-    """Used by Render and the keep-alive job. Reports database reachability."""
+    """Used by the hosting and the keep-alive job. Reports database reachability."""
     try:
         db.execute(text("select 1"))
         database = "ok"

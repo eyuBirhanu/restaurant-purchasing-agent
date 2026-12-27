@@ -1,3 +1,4 @@
+import os
 import time
 from collections import defaultdict
 
@@ -33,6 +34,14 @@ WINDOW_SECONDS = 15 * 60
 _failures: dict[str, list[float]] = defaultdict(list)
 
 
+def _address(request: Request) -> str:
+    """The visitor's address. On Vercel it comes in a header that Vercel itself sets; anywhere
+    else that header could be faked, so it is ignored."""
+    if os.environ.get("VERCEL") and (real := request.headers.get("x-real-ip")):
+        return real
+    return request.client.host if request.client else "?"
+
+
 def _recent(key: str) -> list[float]:
     cutoff = time.monotonic() - WINDOW_SECONDS
     _failures[key] = [t for t in _failures[key] if t > cutoff]
@@ -42,7 +51,7 @@ def _recent(key: str) -> list[float]:
 @router.post("/auth/login")
 def login(body: LoginBody, request: Request, db: Session = Depends(get_db)):
     email = body.email.strip().lower()
-    keys = (f"email:{email}", f"ip:{request.client.host if request.client else '?'}")
+    keys = (f"email:{email}", f"ip:{_address(request)}")
     locked = [k for k in keys if len(_recent(k)) >= LIMITS[k.split(":", 1)[0]]]
     if locked:
         # unlocks when the oldest counted failure is 15 minutes old

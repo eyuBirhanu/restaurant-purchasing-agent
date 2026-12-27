@@ -182,9 +182,9 @@ def resolve_count(
 async def import_sales(
     file: UploadFile = File(...), ctx: Current = Depends(manager), db: Session = Depends(get_db)
 ):
-    content = await file.read(5 * 1024 * 1024 + 1)
-    if len(content) > 5 * 1024 * 1024:
-        raise AppError(413, "too_large", "The file is larger than 5 MB.")
+    content = await file.read(4 * 1024 * 1024 + 1)
+    if len(content) > 4 * 1024 * 1024:
+        raise AppError(413, "too_large", "The file is larger than 4 MB.")
     record = sales_import.import_csv(db, ctx.restaurant, file.filename or "sales.csv", content)
     return _import_out(record)
 

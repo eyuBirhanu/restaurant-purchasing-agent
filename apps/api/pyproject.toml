@@ -40,3 +40,10 @@ testpaths = ["tests"]
 
 [tool.ruff.lint.flake8-bugbear]
 extend-immutable-calls = ["fastapi.Depends", "fastapi.Header", "fastapi.Query", "fastapi.File"]
+
+[tool.vercel]
+entrypoint = "app.main:app"
+
+[tool.vercel.scripts]
+# Updates the database on a real release; test deployments (previews) never touch it.
+build = "if [ \"$VERCEL_ENV\" != preview ]; then alembic upgrade head; fi"
