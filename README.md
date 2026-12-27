@@ -26,7 +26,7 @@ An AI agent that does a restaurant purchasing manager's job, from sales to settl
 | Part | Technology |
 |---|---|
 | Web app | React with Next.js 16, TypeScript, Tailwind CSS (Vercel) |
-| Backend | Python 3.14, FastAPI, SQLAlchemy, Alembic (Render) |
+| Backend | Python 3.14, FastAPI, SQLAlchemy, Alembic (Vercel) |
 | AI | Google Gemini via Google AI Studio: 3.5 Flash-Lite, 3.1 Flash-Lite as backup |
 | Database | PostgreSQL (Neon) |
 | Outside services | Gmail API, Google Calendar API, Open-Meteo, Nager.Date |

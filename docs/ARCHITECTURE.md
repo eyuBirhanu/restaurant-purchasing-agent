@@ -14,9 +14,7 @@ restaurant-purchasing-agent/
 ├── .github/workflows/
 │   ├── ci.yml                  lint, type-check and tests on every push
 │   ├── morning-check.yml       07:00 daily run (proactive agent)
-│   ├── delivery-followup.yml   15:00 daily run
-│   └── keep-alive.yml          pings /health so the free server never sleeps during review
-├── render.yaml                 backend hosting config (Render)
+│   └── delivery-followup.yml   15:00 daily run
 └── README.md
 ```
 
@@ -25,11 +23,11 @@ restaurant-purchasing-agent/
 | Part | Host | Address |
 |---|---|---|
 | Web app | Vercel (Hobby) | your web domain (the live demo link is in the README) |
-| Backend API | Render (Free web service) | your API domain |
+| Backend API | Vercel (Hobby), a second project from the same repository; settings in `apps/api/vercel.json` | your API domain |
 | Database | Neon (Free) | private connection string |
 | Scheduler | GitHub Actions | calls the backend's `/cron/*` routes |
 
-Custom domains are CNAME records at your DNS provider; Vercel and Render both issue HTTPS certificates automatically.
+Custom domains are CNAME records at your DNS provider; Vercel issues HTTPS certificates automatically.
 
 ## Backend: `apps/api`
 

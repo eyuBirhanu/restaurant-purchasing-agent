@@ -28,7 +28,7 @@ export async function api<T>(path: string, init?: RequestInit & { json?: unknown
   try {
     response = await fetch(`${API_URL}${path}`, { ...init, headers, body });
   } catch {
-    throw new ApiRequestError(0, "network_error", "Can't reach the server. It may be waking up; try again in a minute.");
+    throw new ApiRequestError(0, "network_error", "Can't reach the server. Check your connection and try again.");
   }
   if (response.status === 401 && typeof window !== "undefined" && !path.startsWith("/v1/auth/login")) {
     session.clear();
@@ -65,7 +65,7 @@ export async function apiStream(path: string, json: unknown, onEvent: (event: Re
       body: JSON.stringify(json),
     });
   } catch {
-    throw new ApiRequestError(0, "network_error", "Can't reach the server. It may be waking up; try again in a minute.");
+    throw new ApiRequestError(0, "network_error", "Can't reach the server. Check your connection and try again.");
   }
   if (!response.ok || !response.body) {
     const data = await response.json().catch(() => null);

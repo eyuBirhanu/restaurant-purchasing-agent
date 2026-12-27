@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Calls a scheduler route. Retries while the free server wakes up (~1 minute).
+# Calls a scheduler route. Retries if the backend is unreachable.
 set -euo pipefail
 path="$1"
 for attempt in 1 2 3 4 5; do

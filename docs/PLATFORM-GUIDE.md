@@ -74,7 +74,7 @@ The morning planning uses **no AI at all**. In the picture of the agent runs bel
 ```
   Browser                     Backend                        Database
   apps/web            →       apps/api              →        PostgreSQL
-  (Next.js, Vercel)           (FastAPI, Render)              (Neon)
+  (Next.js, Vercel)           (FastAPI, Vercel)              (Neon)
                                    │
         GitHub Actions  ───────────┤  calls it at 07:00 and 15:00
                                    │
@@ -545,8 +545,7 @@ restaurant-purchasing-agent/
 │   └── web/        the screens (TypeScript)
 ├── docs/           the documents
 ├── scripts/        setup and start commands
-├── .github/        timers and automatic checks
-└── render.yaml     how the backend is hosted
+└── .github/        timers and automatic checks
 ```
 
 ### 6.1 Backend: the entrance (`apps/api/app/`)
@@ -667,7 +666,6 @@ In Next.js, each folder with a `page.tsx` is one address. `(dashboard)` groups t
 |---|---|
 | [morning-check.yml](../.github/workflows/morning-check.yml) | Starts the planning; scheduled for 07:00 Ethiopian time |
 | [delivery-followup.yml](../.github/workflows/delivery-followup.yml) | Starts the late-delivery check; scheduled for 15:00 |
-| [keep-alive.yml](../.github/workflows/keep-alive.yml) | Wakes the free server so it doesn't sleep |
 | [_call-cron.sh](../.github/workflows/_call-cron.sh) | Calls the backend, and tries up to 5 times |
 | [ci.yml](../.github/workflows/ci.yml) | Runs the checks and tests on every change |
 
@@ -704,7 +702,7 @@ In Next.js, each folder with a `page.tsx` is one address. `(dashboard)` groups t
 ## 8. Questions a new visitor asks
 
 **The first page is slow. Is it broken?**
-No. The free server sleeps when nobody uses it. Waking up takes about a minute.
+No. After a quiet time, the free backend and database need a few seconds to start.
 
 **Are the emails real?**
 Yes, on the live demo. They go to test inboxes, not to real suppliers. You can read all of them in Activity → Emails.

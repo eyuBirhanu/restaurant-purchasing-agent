@@ -2,14 +2,14 @@
 
 Follow the steps in order. Every service here is on a free plan; **stop if any page asks for a credit card.**
 
-In this guide `app.example.com` and `api.example.com` stand for your own web and API addresses; replace them with yours (or use the `*.vercel.app` and `*.onrender.com` addresses the platforms give you).
+In this guide `app.example.com` and `api.example.com` stand for your own web and API addresses; replace them with yours (or use the `*.vercel.app` addresses Vercel gives you).
 
 | What | Where it ends up |
 |---|---|
 | Web app | `https://app.example.com` (Vercel) |
-| Backend API | `https://api.example.com` (Render) |
+| Backend API | `https://api.example.com` (Vercel, a second project) |
 | Database | Neon |
-| Scheduled runs and keep-alive | GitHub Actions |
+| Scheduled runs | GitHub Actions |
 
 ---
 
@@ -76,46 +76,42 @@ git remote add origin https://github.com/<your-username>/restaurant-purchasing-a
 git push -u origin main
 ```
 
-## 4. Backend on Render
+## 4. Backend on Vercel
 
-1. Sign up at https://render.com with GitHub.
-2. Choose **New → Blueprint** and select the repository. Render reads `render.yaml`.
-3. Fill in the secret values it asks for: the same values as your `.env`, using the Neon `DATABASE_URL`.
-4. Wait for the deploy, then open `https://<service>.onrender.com/health`. You should see `{"status":"ok","database":"ok"}`.
+1. Sign up at https://vercel.com with GitHub, choose **Add New → Project**, and select the repository.
+2. Set **Root Directory** to `apps/api`. Vercel detects FastAPI; `apps/api/vercel.json` sets the rest. Its region is `iad1` (US East), next to the database: change it if your Neon project is somewhere else.
+3. Under **Environment Variables**, choose **Import .env** and select `apps/api/.env`. Change `APP_ENV` to `production`, and `WEB_ORIGIN`, `PUBLIC_WEB_URL` and `GOOGLE_REDIRECT_URI` to your public addresses. Set every variable to **Production** only, so test deployments can't reach the live database.
+4. Deploy, then open `https://<project>.vercel.app/health`. You should see `{"status":"ok","database":"ok"}`. Each release also runs the database migrations.
 5. Load the demo data from your machine against the production database: `python -m scripts.seed` (add `--reset` to wipe and reload the demo before recording or reviewing).
 
 ## 5. Web app on Vercel
 
-1. Sign up at https://vercel.com with GitHub, choose **Add New → Project**, and select the repository.
+1. Choose **Add New → Project** and select the same repository again.
 2. Set **Root Directory** to `apps/web`.
 3. Add the environment variable `NEXT_PUBLIC_API_URL=https://api.example.com`.
 4. Deploy.
 
 ## 6. Domains (optional)
 
-To use your own domain, add it in **Vercel → Project → Settings → Domains** and **Render → Service → Settings → Custom Domains**, then create the CNAME records each platform shows at your DNS provider. Both issue HTTPS certificates automatically once DNS resolves (minutes to an hour). Then update `WEB_ORIGIN`, `PUBLIC_WEB_URL` and `GOOGLE_REDIRECT_URI` in `render.yaml` to your addresses.
+To use your own domain, add it in **Vercel → Project → Settings → Domains** and do the same in the backend project, then create the CNAME records Vercel shows at your DNS provider. Vercel issues the HTTPS certificates once DNS resolves. Then set `WEB_ORIGIN`, `PUBLIC_WEB_URL` and `GOOGLE_REDIRECT_URI` in the backend project to your addresses and redeploy.
 
-## 7. Scheduled runs and keep-alive (GitHub Actions)
+## 7. Scheduled runs (GitHub Actions)
 
 In the repository, go to **Settings → Secrets and variables → Actions** and add:
 
 | Secret | Value |
 |---|---|
 | `API_URL` | `https://api.example.com` |
-| `WEB_URL` | `https://app.example.com` |
-| `CRON_SECRET` | the same value as on Render |
+| `CRON_SECRET` | the same value as in the backend project |
 
 | Workflow | When | What it does |
 |---|---|---|
 | `morning-check.yml` | 04:00 UTC (07:00 Addis Ababa) | Drafts orders and emails the summary |
 | `delivery-followup.yml` | 12:00 UTC (15:00 Addis Ababa) | Finds late deliveries and drafts reminders for approval |
-| `keep-alive.yml` | every 5 minutes | Pings `/health` so the free server doesn't sleep while someone is testing it |
 | `ci.yml` | every push | Lint, type-check, tests, build |
 
 **Notes on scheduling**
-- **Why every 5 minutes and not every minute:** 5 minutes is GitHub's shortest allowed schedule. Render sleeps after 15 minutes without traffic, so 5-minute pings keep it awake even when GitHub runs late.
-- **Hours budget:** Render's 750 free hours a month are shared by every free service in the workspace, and running out suspends all of them until next month. One service kept awake all month uses about 744. So keep `keep-alive.yml` off normally: turn it on only while people are testing the app (**Actions → Keep-alive → Enable workflow**), and off again afterwards.
-- **Retries:** scheduled runs retry for up to about 2.5 minutes while the server wakes, and are safe to run twice.
+- **Retries:** scheduled runs retry for up to about 2.5 minutes if the backend is unreachable, and are safe to run twice.
 - **Test a run by hand:** in **Actions**, pick a workflow and choose **Run workflow**.
 
 ## 8. Final check before sending
@@ -125,5 +121,4 @@ In the repository, go to **Settings → Secrets and variables → Actions** and 
 - [ ] A manual run of **Morning check** emails the summary
 - [ ] The approve link opens the confirm page, and confirming sends the order email
 - [ ] The Google connection was refreshed less than 7 days ago
-- [ ] **Keep-alive** shows green runs in GitHub Actions
 - [ ] No `.env` file is in the repository
