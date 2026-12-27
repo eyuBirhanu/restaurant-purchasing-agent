@@ -1,4 +1,5 @@
 import os
+from datetime import UTC, datetime
 
 os.environ["DATABASE_URL"] = "sqlite://"
 os.environ["DEMO_PASSWORD"] = "test-password"
@@ -16,9 +17,23 @@ from sqlalchemy.pool import StaticPool  # noqa: E402
 
 from app.core.db import Base, get_db  # noqa: E402
 from app.main import app  # noqa: E402
-from app.services import mailer  # noqa: E402
+from app.models import base  # noqa: E402
+from app.services import common, google, mailer  # noqa: E402
 
 SENT: list = []
+SATURDAY = datetime(2026, 12, 12, 9, tzinfo=UTC)
+
+
+class FixedClock(datetime):
+    """Order sizes depend on the weekday, so every test runs as if it were the same Saturday."""
+
+    @classmethod
+    def now(cls, tz=None):
+        return SATURDAY.astimezone(tz)
+
+
+for module in (base, common, google):
+    module.datetime = FixedClock
 
 
 @pytest.fixture
